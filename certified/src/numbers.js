@@ -79,6 +79,12 @@ function lower(fns,fail,dry=new Set(),policies,compiler){
    const T=xs.find(x=>x.T)?.T;
    return T&&xs.every(x=>x.T?same(x.T,T):free(x)&&x.free>=T.lo&&x.free<=T.hi)?T:null;
   };
+  // A conditional, min or max can combine a policy value with an
+  // ordinary integer. Only a shared result type supplies bounds for ?.
+  const choice=xs=>{
+   const T=joined(xs);
+   return {T,loose:!!T&&xs.some(x=>x.loose)};
+  };
   const math=(op,a,b)=>{   // the range of a op b, and its value if both are literals
    const [la,ha]=a.r,[lb,hb]=b.r,add=(x,y)=>x===null||y===null?null:x+y,neg=x=>x===null?null:-x;
    if(op==='+')return [add(la,lb),add(ha,hb)];
@@ -90,6 +96,7 @@ function lower(fns,fail,dry=new Set(),policies,compiler){
     if(lb>0n||hb<0n){const qs=[la/lb,la/hb,ha/lb,ha/hb];if(la<=0n&&ha>=0n)qs.push(0n);return [least(qs),most(qs)]}
     const m=size(la,ha);return la>=0n&&lb>=0n?[0n,ha]:[-m,m];
    }
+   if(la===ha&&lb===hb&&lb!==0n)return [la%lb,la%lb];
    const m=most([size(lb,hb)-1n,0n]);return [la>=0n?0n:most([la,-m]),ha<=0n?0n:least([ha,m])];
   };
   /* e with its operations written out, its type T and its range r. In exact mode,
@@ -134,18 +141,22 @@ function lower(fns,fail,dry=new Set(),policies,compiler){
      return settle({...e,a:a.e},a.T,r);
     }
     case 'shift':{
-     const a=go(e.a,env,exact===true),d=1n<<BigInt(e.n),r=e.op==='<<'?a.r.map(x=>x===null?null:x*d):[a.r[0]===null?null:a.r[0]>>BigInt(e.n),a.r[1]===null?null:a.r[1]/d];
+     const a=go(e.a,env,exact===true),d=1n<<BigInt(e.n),r=a.r.map(x=>x===null?null:e.op==='<<'?x*d:x>>BigInt(e.n));
      // Without a sign, a shift and a mask are one division.
      const x=e.op==='>>'&&a.r[0]!==null&&a.r[0]>=0n?bin('/',a.e,num(d,line),line):{...e,a:a.e};
      return free(a)?{e:x,T:null,r,free:r[0]}:settle(x,a.T,r);
     }
     case 'mask':{
      const a=go(e.a,env,exact===true),r=[0n,e.m-1n];
+     if(free(a)){
+      const v=a.free&(e.m-1n);
+      return {e:{...e,a:a.e},T:null,r:[v,v],free:v};
+     }
      return {e:a.r[0]!==null&&a.r[0]>=0n?bin('%',a.e,num(e.m,line),line):{...e,a:a.e},T:a.T&&a.T.lo<=0n&&e.m-1n<=a.T.hi?a.T:null,r};
     }
     case 'ternary':{
      const c=go(e.c,env),a=go(e.a,env,exact),b=go(e.b,env,exact);
-     return {e:{...e,c:c.e,a:a.e,b:b.e},T:joined([a,b]),r:[least([a.r[0],b.r[0]]),most([a.r[1],b.r[1]])],loose:a.loose||b.loose};
+     return {e:{...e,c:c.e,a:a.e,b:b.e},...choice([a,b]),r:[least([a.r[0],b.r[0]]),most([a.r[1],b.r[1]])]};
     }
     case 'index':{
      const x={...e,index:go(e.index,env).e};if(e.more)x.more=go(e.more,env).e;
@@ -194,11 +205,11 @@ function lower(fns,fail,dry=new Set(),policies,compiler){
     const pick=name==='min'?least:most,one=name==='min'?1:0,ends=[xs.map(a=>a.r[0]),xs.map(a=>a.r[1])],r=[pick(ends[0]),pick(ends[1])];
     // One known limit is enough for that side.
     const some=ends[one].filter(v=>v!==null);if(some.length)r[one]=pick(some);
-    const T=joined(xs);return {e:x,T,r,loose:xs.some(a=>a.loose),...(xs.every(free)?{free:r[0]}:{})};
+    return {e:x,...choice(xs),r,...(xs.every(free)?{free:r[0]}:{})};
    }
    if(name==='abs'&&xs.length===1){
     const [l,h]=xs[0].r,r=l===null||h===null?[0n,null]:l>=0n?[l,h]:h<=0n?[-h,-l]:[0n,most([-l,h])],T=xs[0].T;
-    if(!T)return {e:x,T:null,r};
+    if(!T)return {e:x,T:null,r,...(free(xs[0])?{free:r[0]}:{})};
     if(inside(r,T.lo,T.hi))return {e:x,T,r};
     return exact?{e:x,T,r,loose:true}:{e:into(x,T,r,line),T,r:span(T)};
    }

@@ -1095,15 +1095,29 @@ function examine(fn,body,decl,output){
   const low=v?within(-1n)?old[0]===null?null:-old[0]:limit(path,v,-1n):null,lo=low==null?null:-low;if(v&&low===undefined)return;
   spans.set(key,old?[old[0]===null||lo===null?null:old[0]<lo?old[0]:lo,old[1]===null||hi===null?null:old[1]>hi?old[1]:hi]:[lo,hi]);
  }
+ // Walk the left spine explicitly so flat arithmetic stays in source order
+ // without consuming several host frames per operand. Keep ?? lazy.
  function value(e,path,log){
-  const v=worth(e,path,log);
+  if(e.k==='binary'&&e.a.k==='binary'&&!comparisons.has(e.op)&&e.op!=='??'){
+   const stack=[];
+   while(e.k==='binary'&&!comparisons.has(e.op)&&e.op!=='??'){stack.push(e);e=e.a}
+   let v=value(e,path,log);
+   while(stack.length){
+    const x=stack.pop();
+    v=observe(x,path,log,worth(x,path,log,v));
+   }
+   return v;
+  }
+  return observe(e,path,log,worth(e,path,log));
+ }
+ function observe(e,path,log,v){
   // A number that wraps: does it stay in its type here?
   if(e.within)mark('fits',e,!!v&&!Array.isArray(v)&&prove(path,shift(v,-e.within.lo))&&prove(path,shift(scale(v,-1n),e.within.hi)),log);
   return v;
  }
  // What a function gets for an argument that is an array.
  const lent=(a,path)=>{if(!a)return {};const x=path.vars.get(a.name);return a.k==='part'&&x?{...x,len:path.vars.get(a.top)?.poly,input:false}:x};
- function worth(e,path,log){
+ function worth(e,path,log,left){
   const val=x=>value(x,path,log);
   switch(e.k){
    case 'num':return constant(e.v);
@@ -1130,7 +1144,7 @@ function examine(fn,body,decl,output){
    }
    case 'binary':{
     if(comparisons.has(e.op)||e.op==='??')throw new GiveUp();
-    const a=val(e.a)??fresh(),b=val(e.b)??fresh();
+    const a=(left===undefined?val(e.a):left)??fresh(),b=val(e.b)??fresh();
     if(e.op==='+')return add(a,b);
     if(e.op==='-')return sub(a,b);
     if(e.op==='*')return times(a,b)??fresh();

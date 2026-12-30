@@ -493,8 +493,12 @@ function grow(fns,fail){
  const claimed=[...grows.values()].filter(f=>used.has(f.name)&&!kept.has(f.name));
  for(const f of [...spare,...claimed]){
   if(kept.has(f.name))continue;if(claimed.includes(f))f.granted=true;
-  const map=new Map(f.params.filter(p=>p.list).map(p=>[p.name,p.name+'_'+f.name]));rename(f.body,map);
-  f.body=[...f.params.filter(p=>p.list).map(p=>({k:'vec',op:'list',line:f.line,name:map.get(p.name),cap:Number(/\d+/.exec(p.type)[0]),cells:p.cells,from:p.name})),...f.body];
+  // Preconditions refer to the caller's original parameters. Keep them at
+  // the entry, ahead of the copies used to check the mutable helper body.
+  let start=0;while(f.body[start]?.k==='require')start++;
+  const requires=f.body.slice(0,start),body=f.body.slice(start);
+  const map=new Map(f.params.filter(p=>p.list).map(p=>[p.name,p.name+'_'+f.name]));rename(body,map);
+  f.body=[...requires,...f.params.filter(p=>p.list).map(p=>({k:'vec',op:'list',line:f.line,name:map.get(p.name),cap:Number(/\d+/.exec(p.type)[0]),cells:p.cells,from:p.name})),...body];
   if(f.quiet){f.unit=true;delete f.quiet}delete f.returns;f.sugar=true;for(const p of f.params)delete p.list;
  }
  const rest=fns.filter(f=>!kept.has(f.name)&&(!grows.has(f.name)||!used.has(f.name)||f.granted));

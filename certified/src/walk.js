@@ -46,13 +46,28 @@ function walk(fn,body,decl,output,math,spans){
   return carry(Z(d.lo===null?v.lo:v.lo===null||v.lo<d.lo?d.lo:v.lo,d.hi===null?v.hi:v.hi===null||v.hi>d.hi?d.hi:v.hi,v.nz||!!p.nonzero),v.far);
  }
  const step=(a,b,op)=>{try{return math(a,b,op,0)}catch(e){if(!e?.diagnostic)throw e;return {...Z(),errs:['DivideByZero']}}};
+ // Walk the left spine explicitly so flat arithmetic stays in source order
+ // without consuming several host frames per operand. Keep ?? lazy.
  function value(e,env){
-  const v=worth(e,env);
+  if(e.k==='binary'&&e.a.k==='binary'&&e.op!=='??'){
+   const stack=[];
+   while(e.k==='binary'&&e.op!=='??'){charge();stack.push(e);e=e.a}
+   let v=value(e,env);
+   while(stack.length){
+    const x=stack.pop();
+    v=observe(x,worth(x,env,v));
+   }
+   return v;
+  }
+  charge();
+  return observe(e,worth(e,env));
+ }
+ function observe(e,v){
   if(e.within)mark(fits,e,v.lo!==null&&v.lo>=e.within.lo&&v.hi!==null&&v.hi<=e.within.hi);
   return v;
  }
- function worth(e,env){
-  if(++work>limits.work*8)throw new GiveUp();
+ function charge(){if(++work>limits.work*8)throw new GiveUp()}
+ function worth(e,env,left){
   switch(e.k){
    case 'num':return Z(e.v,e.v);
    case 'name':{const x=env.get(e.name);if(!x||x.count)throw new GiveUp();return x}
@@ -66,7 +81,7 @@ function walk(fn,body,decl,output,math,spans){
    }
    case 'binary':{
     if(e.op==='??')return unite(value(e.a,env),value(e.b,env));
-    const a=value(e.a,env),b=value(e.b,env);
+    const a=left??value(e.a,env),b=value(e.b,env);
     if(inverse[e.op])throw new GiveUp();
     const v=e.op==='*'&&e.a.k==='name'&&e.b.k==='name'&&e.a.name===e.b.name?square(a):step(a,b,e.op);
     if(e.op==='/'||e.op==='%')mark(safe,e,!v.errs?.length);

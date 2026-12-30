@@ -66,9 +66,11 @@ function lines(source){
    lex.lastIndex=p;let a=lex.exec(s);
    if(!a)syntax(line,'Unexpected character at column '+(p+1)+'.');
    p=lex.lastIndex;if(a[0][0]==' ')continue;
-   if((a[0].length>64&&!/^\d+(\.\d+)?$/.test(a[0]))||++count>limits.tokens)fail('Budget',line,'Token limit exceeded.');
    let t=a[0];
-   if(/^\d/.test(t)&&/\D/.test(t)&&!t.includes(".")){
+   const numeric=/^\d/.test(t);
+   if((t.length>64&&!numeric)||++count>limits.tokens)fail('Budget',line,'Token limit exceeded.');
+   if(numeric&&p<s.length&&/\w/.test(s[p]))syntax(line,'Unexpected character after a number at column '+(p+1)+'.');
+   if(numeric&&/\D/.test(t)&&!t.includes(".")){
     // 1_000, 0xff and 0b101 are ways to write a number.
     const digits=t.replace(/^0[xXbB]/,'');
     if(!/^[0-9A-Fa-f]+(_[0-9A-Fa-f]+)*$/.test(digits))syntax(line,'Put single underscores between digits.');
@@ -87,12 +89,25 @@ const prec=new Map([['or',1],['and',2],['??',4],['==',5],['!=',5],['<',5],['>',5
 const opposite={'==':'!=','!=':'==','>':'<=','>=':'<','<':'>=','<=':'>'};
 function negate(e){
  if(e.k==='logic')return {...e,op:e.op==='and'?'or':'and',a:negate(e.a),b:negate(e.b)};
- if(['name','call','truth','not','ternary','prop','index','pick','do','field'].includes(e.k)){sugar=true;return e.k==='not'?e.a:{k:'not',a:e,line:e.line}}
+ // Keep both negations until the operand has been checked as a bool.
+ if(['name','call','truth','not','ternary','prop','index','pick','do','field'].includes(e.k)){sugar=true;return {k:'not',a:e,line:e.line}}
  if(e.k!=='binary'||!opposite[e.op])fail('TypeMismatch',e.line,'Use not with a comparison.');
  return {...e,op:opposite[e.op]};
 }
-const conjuncts=e=>e.k==='logic'&&e.op==='and'?[...conjuncts(e.a),...conjuncts(e.b)]:[e];
-const calls=e=>!!e&&(e.k==='call'||calls(e.a)||calls(e.b)||calls(e.index));
+function conjuncts(e){
+ const out=[],pending=[e];
+ while(pending.length){
+  const x=pending.pop();
+  if(x.k==='logic'&&x.op==='and')pending.push(x.b,x.a);
+  else out.push(x);
+ }
+ return out;
+}
+// Include calls in conditions, array elements and both grid coordinates.
+const calls=e=>any(e,x=>x.k==='call');
+// Like sugar.js, treat only these reserved primitives as effect-free.
+// Their arguments must still be visited, e.g. min(pop(xs), 1).
+const hasEffects=e=>any(e,x=>x.k==='prop'||x.k==='call'&&!['len','min','max','bits','sbits'].includes(x.name));
 // xs[-1] is the last element. Only a constant can count from the end.
 const behind=(name,e)=>e?.k==='num'&&e.v<0n?{k:'binary',op:'-',line:e.line,a:{k:'call',name:'len',line:e.line,args:[{k:'name',name,line:e.line}]},b:{k:'num',v:-e.v,line:e.line}}:e;
 const ident=s=>typeof s=='string'&&/^[A-Za-z_][A-Za-z0-9_]*$/.test(s);
@@ -338,7 +353,7 @@ class Row {
   const line=this.line;
   if(depth>limits.expression)fail('Budget',line,'Expression is too deep.');
   let e;
-  if(this.take('not')){if(min>3)syntax(line,'Put parentheses around not.');e=negate(this.expr(4,depth+1))}
+  if(this.take('not')){if(min>3)syntax(line,'Put parentheses around not.');e=negate(this.expr(3,depth+1))}
   else if(this.take('(')){e=this.expr(0,depth+1);this.need(')')}
   else if(this.v==='-'&&(!/^\d+$/.test(this.tok[this.pos+1])||this.tok[this.pos+2]==='**')){
    this.pos++;
@@ -369,7 +384,10 @@ class Row {
     let args=[],names=[];
     if(!this.take(')')){
      do {
-      if(this.tok[this.pos+1]==='='&&ident(this.v)){dotted=true;names[args.length]=this.name();this.pos++}
+      if(this.tok[this.pos+1]==='='&&ident(this.v)){
+       if(!known.has(name))syntax(line,'Only a record constructor takes named values.');
+       dotted=true;names[args.length]=this.name();this.pos++;
+      }
       args.push(this.expr(0,depth+1));
       if(this.v==='for'&&args.length===1&&!names.length&&['sum','max','min','any','all'].includes(name)){
        const x=name==='max'||name==='min'?this.best(name,this.each(args[0],line,depth,')'),line):this.run_(name,args[0],line,depth);
@@ -420,7 +438,7 @@ class Row {
     else e=op==='**'?{k:'power',a:e,n:Number(n),line}:{k:'shift',op,a:e,n:Number(n),line};
     continue;
    }
-   if(p===5&&prec.get(this.tok[this.pos-1])===5){
+   if(p===5){
     const b=this.expr(p+1,depth+1);let out={k:'binary',op,a:e,b,line},last=b;
     // a < b < c means a < b and b < c.
     while(prec.get(this.v)===5){
@@ -499,13 +517,19 @@ class Row {
   if(this.take('range')){
    this.need('(');const ends=[this.expr(0,depth+1)];if(this.take(','))ends.push(this.expr(0,depth+1));this.need(')');
    if(ends.length<2)ends.unshift({k:'num',v:0n,line});
-   const body=[],v=this.as('$item',x,body),t={k:'logic',op:'and',line,a:{k:'binary',op:'<=',a:ends[0],b:v,line},b:{k:'binary',op:'<',a:v,b:ends[1],line}};
+   const body=[],v=this.as('$item',x,body);
+   // Construct the range before testing it. The first comparison may
+   // short-circuit, but it cannot suppress a call in the upper bound.
+   if(hasEffects(ends[1]))ends.forEach((e,i)=>ends[i]=this.as('$bound'+i,e,body));
+   const t={k:'logic',op:'and',line,a:{k:'binary',op:'<=',a:ends[0],b:v,line},b:{k:'binary',op:'<',a:v,b:ends[1],line}};
    return body.length?this.do('bool',body,t,line):t;
   }
   const over=this.expr(6,depth+1),body=[],v=this.as('$item',x,body);
   if(over.k==='items'){
    if(!over.items.length)syntax(line,'Nothing is in an empty array.');
-   const t=over.items.map(y=>({k:'binary',op:'==',a:v,b:y,line})).reduce((a,b)=>({k:'logic',op:'or',a,b,line}));
+   // List elements are evaluated in order even when the first one matches.
+   const items=over.items.some(hasEffects)?over.items.map((e,i)=>this.as('$element'+i,e,body)):over.items;
+   const t=items.map(y=>({k:'binary',op:'==',a:v,b:y,line})).reduce((a,b)=>({k:'logic',op:'or',a,b,line}));
    return body.length?this.do('bool',body,t,line):t;
   }
   const from=this.as('$among',over,body),at={k:'name',name:'$at',line};
@@ -535,7 +559,7 @@ class Row {
    r.need('(');array();r.need(')');sugar=true;
   }
   else if(r.take('range')){
-   r.need('(');const list=[];do list.push(r.expr());while(list.length<3&&r.take(','));r.need(')');
+   r.need('(');const list=[];do list.push(r.expr(0,depth));while(list.length<3&&r.take(','));r.need(')');
    let step=1n,start={k:'num',v:0n,line},stop=list[0];
    if(list.length>1)[start,stop]=list;
    if(list.length>2){if(list[2].k!=='num'||!list[2].v)syntax(line,'The step is a constant and not 0.');step=list[2].v}
@@ -714,17 +738,20 @@ function parseRows(src,modes,prove,entry,dry){
    }else if(r.v=='while'||r.v=='forever'){
     s.k=r.v;r.pos++;
     if(s.k=='while'){
-     if(r.take('true'))s.k='forever';
+     if(r.v==='true'&&r.tok[r.pos+1]===':'){r.pos++;s.k='forever'}
      else s.e=r.expr();
     }
     r.need(':');r.end();s.body=block(level+1);hints(s);
     // A test with statements of its own, such as x in xs, is the first thing in each trip. What comes before it stays the test.
     const own=x=>any(x,y=>y.k==='do'||y.k==='call'&&y.name==='pop');
     if(s.e&&own(s.e)){
-     const ands=e=>e.k==='logic'&&e.op==='and'?[...ands(e.a),...ands(e.b)]:[e],all=ands(s.e),at=all.findIndex(own);
-     // A comparison of names and constants can neither fail nor change anything, so it can go first.
+     const all=conjuncts(s.e),at=all.findIndex(own);
+     // A bound can lead a pure "k in xs and k < limit" so termination
+     // remains visible. Never move it ahead of pop(), I/O or other effects.
      const plain=e=>['num','name'].includes(e.k)||e.k==='binary'&&!'/%'.includes(e.op)&&e.op!=='**'&&plain(e.a)&&plain(e.b);
-     const tests=[...all.slice(0,at),...all.slice(at).filter(plain),...all.slice(at).filter(e=>!plain(e))],n=tests.findIndex(own);
+     const rest=all.slice(at),tests=rest.some(hasEffects)?all:
+      [...all.slice(0,at),...rest.filter(plain),...rest.filter(e=>!plain(e))];
+     const n=tests.findIndex(own);
      s.body=[...tests.slice(n).map(e=>({k:'if',line,e:negate(e),yes:[{k:'break',line}],no:[]})),...s.body];
      if(n)s.e=tests.slice(0,n).reduce((a,b)=>({k:'logic',op:'and',a,b,line}));else{delete s.e;s.k='forever'}
     }
@@ -751,10 +778,13 @@ function parseRows(src,modes,prove,entry,dry){
     r.need('=');s.e=r.expr();
     if(!op&&!path&&s.k==='set')initial.add(s);
     if(s.k==='put'){
-     // Evaluate an effectful index once for a[i] += x.
-     if(op&&calls(s.index)){
-      const name='$index'+line;
-      stmts.push({k:'let',line,name,type:'int',e:s.index});s.index={k:'name',line,name};
+     // The read and write of a[i][j] += x share one address. If j has
+     // effects, capture i first in case j changes what i reads.
+     if(op&&(calls(s.index)||calls(s.more))){
+      for(const key of ['index','more'])if(s[key]&&!['name','num'].includes(s[key].k)){
+       const name='$'+key+line;
+       stmts.push({k:'let',line,name,type:'int',e:s[key]});s[key]={k:'name',line,name};
+      }
      }
      s.at={k:'index',line,name:s.name,index:s.index,...(s.more?{more:s.more}:{})};
     }
@@ -1037,6 +1067,11 @@ function math(a,b,op,line){
   }
   // No number is in this range, so no run gets here, and an end may be zero.
   if(b.lo!==null&&b.hi!==null&&b.lo>b.hi)return Z();
+  // A nonzero requirement can leave zero as an interval endpoint. The
+  // closest admissible integer is then 1 (or -1 on the negative side).
+  // Keep the divisor's sign when deriving the quotient bounds below.
+  if(b.lo===0n)b={...b,lo:1n};
+  else if(b.hi===0n)b={...b,hi:-1n};
   if(fixed(a)&&fixed(b))return singleton(op==='/'?a.lo/b.lo:a.lo%b.lo);
   if(op==='%'){
    // A truncated remainder lies between zero and its dividend and is
@@ -1338,12 +1373,26 @@ function build(source,options,now){
   };
   // Does a wrapping number leave its type here? tamed asks, and drops the wrapping if it never does.
   fn.calm=new Map();fn.step=options.promised?.get(fn.name+' took');if(options.dry)fn.effort=60000;
+  // Walk the left spine explicitly so flat arithmetic stays in source order
+  // without consuming several host frames per operand. Keep ?? lazy.
   function expr(e,map){
-   const v=compute(e,map);
+   if(e.k==='binary'&&e.op!=='??'&&e.a.k==='binary'){
+    const path=[];
+    while(e.k==='binary'&&e.op!=='??'){path.push(e);e=e.a}
+    let v=expr(e,map);
+    while(path.length){
+     const node=path.pop();
+     v=remember(node,compute(node,map,v));
+    }
+    return v;
+   }
+   return remember(e,compute(e,map));
+  }
+  function remember(e,v){
    if(e.within&&options.dry&&v.t==='int')fn.calm.set(e.within.id,(fn.calm.get(e.within.id)??true)&&(v.lo!==null&&v.lo>=e.within.lo&&v.hi!==null&&v.hi<=e.within.hi||related().fits(e)));
    return v;
   }
-  function compute(e,map){
+  function compute(e,map,left){
    const {k,line,name,op}=e;
    const val=x=>plain(expr(x,map),line),num=x=>numeric(val(x),line);
    if(k==='num')return singleton(e.v);
@@ -1357,7 +1406,7 @@ function build(source,options,now){
    }
    if(k==='binary'){
     if(op==='??')fail('Unhandled',line,'Use an explicit error branch.');
-    const a=num(e.a);let b=num(e.b);
+    const a=left===undefined?num(e.a):numeric(plain(left,line),line);let b=num(e.b);
     if((op==='/'||op==='%')&&!b.nz&&!fixed(b)&&safe(e))b={...b,nz:true};
     if(e.a.k==='name'&&e.b.k==='name'&&e.a.name===e.b.name){
      if(op==='-')return singleton(0n);
@@ -2056,6 +2105,9 @@ function proofTerm(source){
 }
 // What was proved about the results of these functions, for compiling the same functions with narrower ranges.
 const promised=fns=>new Map(fns.flatMap(f=>[...f.promised?[[f.name,f.promised]]:[],...f.took?[[f.name+' took',f.took]]:[]]));
-return {createTypes,again:Again.counts,tier,decl,compile,withStageCache,proofTerm,promised,look,take,ranged,claimed,check,certify,run,readArgs:VM.readArgs,given:Sug.given,plainly:Sug.plainly};
+// Inspection only. Parsed nodes have not passed admission or termination
+// checks. The ordinary build and execution APIs always call compile().
+const inspect=Object.freeze({tokens:lines,parsed:source=>parse(source)});
+return {inspect,createTypes,again:Again.counts,tier,decl,compile,withStageCache,proofTerm,promised,look,take,ranged,claimed,check,certify,run,readArgs:VM.readArgs,given:Sug.given,plainly:Sug.plainly};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=Raptor;
