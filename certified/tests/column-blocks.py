@@ -14,7 +14,7 @@ RNG=random.Random(56789)
 PARAMS='(x: int[1..1000000], y: int[1..1000000]) -> int:\n'
 
 
-def compile_examples(work):
+def compile_examples(work,width):
     cases={}
     for k in (8,64,4096):
         cases['align'+str(k)]=(f'    return (y + {k-1}) / {k} * {k}\n',
@@ -32,15 +32,25 @@ def compile_examples(work):
         path=work/(name+'.rap')
         path.write_text('halt def '+name+PARAMS+body)
         files.append(path)
-    subprocess.run([sys.executable,ROOT/'raptor','columns',*files,'-o',work/'out'],
+    target=work/('out'+str(width))
+    flags=[] if width is None else ['--vector-width',str(width)]
+    subprocess.run([sys.executable,ROOT/'raptor','columns',*files,*flags,'-o',target],
                    stdout=subprocess.DEVNULL,check=True)
-    code=(work/'out/columns.cpp').read_text()
-    assert code.count('const auto store =')==len(cases)-1
-    return cases,c.CDLL(str(work/'out/columns.so'))
+    code=(target/'columns.cpp').read_text()
+    # The source contains separate GCC and Clang branches. Check each
+    # eligible function and the near miss independently of the host compiler.
+    for name in cases:
+        body=code.split('extern "C" bool raptor_'+name+'(',1)[1].split('\n}',1)[0]
+        count=0 if name=='near' else 1
+        assert body.count('const auto store =')==2*count,name
+        assert body.count('#pragma GCC unroll')==count,name
+        assert body.count('#pragma clang loop unroll_count')==count,name
+    return cases,c.CDLL(str(target/'columns.so'))
 
 
-def test(work):
-    cases,lib=compile_examples(work)
+def test(work,width):
+    cases,lib=compile_examples(work,width)
+    RNG.seed(56789)
     calls=0
     for name,(_,ref) in cases.items():
         fn=getattr(lib,'raptor_'+name)
@@ -63,11 +73,12 @@ def test(work):
                     assert not fn(a,b,start,n) and bytes(dest)==untouched
                     b[-1]=prev
                 calls+=1
-    print('PASS',calls,'block and tail cases with sentinels',os.getenv('CXX','g++'))
+    print('PASS',calls,'block and tail cases with sentinels',os.getenv('CXX','g++'),width or 'default')
 
 
 if __name__=='__main__':
     if not __debug__:
         raise SystemExit('Enable assertions')
     with tempfile.TemporaryDirectory() as tmp:
-        test(Path(tmp))
+        for width in (None,256):
+            test(Path(tmp),width)

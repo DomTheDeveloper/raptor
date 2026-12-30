@@ -32,6 +32,8 @@ def commands(all_tests):
     yield ["node", "tests/workspace.js"]
     if not all_tests:
         return
+    for name in ("column-blocks", "column-diagnostics", "columns"):
+        yield [sys.executable, f"certified/tests/{name}.py"]
     for folder in ("certified/tests", "tests"):
         for p in sorted((ROOT / folder).glob("*.js")):
             if p.stem in COVERED | SPECIAL or p.name.startswith("lh"):
@@ -63,7 +65,7 @@ def run(command):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--all", action="store_true", help="also run extended numerics and standalone JS suites")
+    parser.add_argument("--all", action="store_true", help="also run extended numerics, column checks and standalone JS suites")
     parser.add_argument("--jobs", type=int, default=1, help="workers for smaller tests, default 1")
     parser.add_argument("--log", type=Path, help="write a new JSON file with per-command outcomes and output")
     args = parser.parse_args()
