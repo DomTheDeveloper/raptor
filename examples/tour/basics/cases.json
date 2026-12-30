@@ -1,0 +1,42 @@
+{
+  "scoreboard": {
+    "title": "Basketball scoreboard",
+    "focus": "Count free throws, two-pointers and three-pointers with one expression.",
+    "cases": [[[5, 14, 7], 54], [[0, 0, 0], 0], [[0, 0, 1], 3]]
+  },
+  "train-fare": {
+    "title": "Train fare",
+    "focus": "Follow the early returns to find the ticket price in cents for a given age.",
+    "cases": [[[16], 125], [[5], 0], [[6], 125], [[18], 250], [[65], 150]]
+  },
+  "leap-year": {
+    "title": "Leap years",
+    "focus": "Check the 400-year exception before the general rule for centuries.",
+    "cases": [[[2000], 1], [[1900], 0], [[2024], 1], [[2025], 0]]
+  },
+  "next-departure": {
+    "title": "Next departure",
+    "focus": "Use a positive interval and a remainder to find the wait in minutes.",
+    "cases": [[[37, 15], 8], [[0, 15], 0], [[45, 15], 0], [[19, 20], 1]]
+  },
+  "clock-shift": {
+    "title": "Cross midnight",
+    "focus": "Let the return type wrap the hour into the range from 0 to 23.",
+    "cases": [[[22, 5], 3], [[0, -1], 23], [[12, 48], 12], [[6, -31], 23]]
+  },
+  "battery": {
+    "title": "Battery gauge",
+    "focus": "Clamp the new charge to a percentage even when a change overshoots.",
+    "cases": [[[91, 20], 100], [[9, -12], 0], [[60, -4], 56], [[0, 0], 0]]
+  },
+  "digit-sum": {
+    "title": "Add the digits",
+    "focus": "Remove one decimal digit per call until the base case fits in a single digit.",
+    "cases": [[[2026], 10], [[0], 0], [[100000], 1], [[9999], 36]]
+  },
+  "quiz-score": {
+    "title": "Quiz score",
+    "focus": "Match a named error so an empty quiz can display a different value from a zero score.",
+    "cases": [[[2, 3], 66], [[0, 0], -1], [[0, 10], 0], [[10, 10], 100]]
+  }
+}

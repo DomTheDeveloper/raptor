@@ -1,0 +1,4 @@
+# Each minute, new pages arrive before the printer runs.
+# Unused capacity cannot carry over to a later minute.
+pure def pending_pages(arrivals: int[], capacity: int):
+    return arrivals.fold(0, |pending, pages| max(0, pending + pages - capacity))

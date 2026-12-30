@@ -26,6 +26,7 @@ run node tests/workspace.js
 run node images/emit.js "$out"
 
 if [[ ${1:-} == --full ]]; then
+    run python3 examples/tour/run.py --all
     for suite in vectors relations records halting keywords safety everyday recurse sums \
                  growth accepts smart cost least tight; do
         run node "certified/tests/$suite.js"

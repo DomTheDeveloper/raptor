@@ -1,0 +1,4 @@
+# A flat patch has zero detail. Clamp the sharpened channel at the byte limits.
+def sharpen(center: u8, north: u8, east: u8, south: u8, west: u8) -> Clamp(u8):
+    let detail = 4 * center - north - east - south - west
+    return center + detail

@@ -4,6 +4,8 @@ Start with [your first program](guide.md). See [setup](../README.md#run-it) for 
 
 ## Language
 
+The [source code tour](../examples/tour/README.md) has short programs you can run and modify. Start with the [basics](../examples/tour/README.md#basics) or jump to [compiler shortcuts](../examples/tour/README.md#compiler-shortcuts).
+
 | Topic | Guide |
 | --- | --- |
 | Functions, locals and branches | [Accepted syntax](../certified/ACCEPTS.md) · [Checked errors](../certified/CHECKED-ERRORS.md) |

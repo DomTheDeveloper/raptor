@@ -1,0 +1,12 @@
+# Count medals by team number. Ties go to the lower number.
+# Ignore invalid team numbers and return 0 if none of teams 1 through 3 scored.
+def winning_team(medals: int[]) -> int:
+    var counts = [0, 0, 0, 0]
+    for team in medals:
+        if team >= 1 and team <= 3:
+            counts[team] += 1
+    var winner = 0
+    for team in range(1, 4):
+        if counts[team] > counts[winner]:
+            winner = team
+    return winner

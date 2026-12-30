@@ -1,0 +1,6 @@
+# The carousel has 24 seats. After each turn it advances by 'stride' seats.
+def seat(turns: int[0..1000000000000], stride: int[1..23]):
+    current = 0
+    for turn in range(turns):
+        current = (current + stride) % 24
+    return current

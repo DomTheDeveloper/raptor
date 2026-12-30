@@ -1,0 +1,7 @@
+# Team i meets every earlier team once. This counts each fixture once.
+def matches(teams: int[0..1000000]):
+    games = 0
+    for i in range(teams):
+        for j in range(i):
+            games += 1
+    return games

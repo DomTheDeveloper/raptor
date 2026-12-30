@@ -1,0 +1,5 @@
+# A positive change charges the battery. A negative one drains it.
+type Percent = clamp int{0..100}
+
+def charge(level: int[0..100], change: int) -> Percent:
+    return level + change

@@ -1,0 +1,8 @@
+# Minutes since the first train. Arriving on the dot means zero wait.
+def wait_minutes(elapsed: int, interval: int):
+    require elapsed >= 0
+    require interval > 0
+    let phase = elapsed % interval
+    if phase == 0:
+        return 0
+    return interval - phase

@@ -1,0 +1,4 @@
+# Blend one channel over an opaque background. Alpha 255 hides the background.
+def blend(foreground: u8, background: u8, alpha: u8):
+    let combined = foreground * alpha + background * (255 - alpha)
+    return (combined + 127) / 255

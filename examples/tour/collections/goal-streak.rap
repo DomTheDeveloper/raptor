@@ -1,0 +1,11 @@
+# Count consecutive days that meet the step goal. A missed day resets the run.
+def longest_streak(steps: int[], goal: int) -> int:
+    var streak = 0
+    var longest = 0
+    for count in steps:
+        if count >= goal:
+            streak += 1
+            longest = max(longest, streak)
+        else:
+            streak = 0
+    return longest

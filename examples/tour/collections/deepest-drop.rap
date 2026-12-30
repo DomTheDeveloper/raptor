@@ -1,0 +1,10 @@
+# Find the largest drop from a previous water level, even below sea level.
+def deepest_drop(levels: int[]) -> int:
+    if len(levels) == 0:
+        return 0
+    var high = levels[0]
+    var drop = 0
+    for level in levels:
+        high = max(high, level)
+        drop = max(drop, high - level)
+    return drop

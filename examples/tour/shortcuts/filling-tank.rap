@@ -1,0 +1,8 @@
+# The pump delivers 'first' litres on minute one and ramps up each minute.
+def litres(minutes: int[0..1000000], first: int[0..500], rise: int[0..20]):
+    flow = first
+    volume = 0
+    for minute in range(minutes):
+        volume += flow
+        flow += rise
+    return volume

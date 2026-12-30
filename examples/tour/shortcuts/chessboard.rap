@@ -1,0 +1,6 @@
+# Each square of side k has (9 - k) choices for each starting coordinate.
+def squares():
+    total = 0
+    for side in range(1, 9):
+        total += (9 - side) * (9 - side)
+    return total

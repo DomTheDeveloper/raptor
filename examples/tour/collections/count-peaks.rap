@@ -1,0 +1,8 @@
+# A summit must stand strictly above both neighbors. Plateaus do not count.
+def count_peaks(heights: int[]) -> int:
+    var peaks = 0
+    for i in range(2, len(heights)):
+        let middle = heights[i - 1]
+        if heights[i - 2] < middle and middle > heights[i]:
+            peaks += 1
+    return peaks

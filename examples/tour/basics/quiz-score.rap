@@ -1,0 +1,14 @@
+# The dashboard displays -1 until the quiz has at least one question.
+def percentage(correct: int, questions: int):
+    if questions == 0:
+        return error(DivideByZero)
+    return (100 * correct) / questions
+
+def dashboard(correct: int, questions: int):
+    require correct >= 0
+    require questions >= correct
+    match percentage(correct, questions):
+        ok(score):
+            return score
+        err(DivideByZero):
+            return -1

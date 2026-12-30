@@ -1,0 +1,6 @@
+# Pass the number of shots made from each part of the court.
+def points(free_throws: int, two_pointers: int, three_pointers: int):
+    require free_throws >= 0
+    require two_pointers >= 0
+    require three_pointers >= 0
+    return free_throws + 2 * two_pointers + 3 * three_pointers

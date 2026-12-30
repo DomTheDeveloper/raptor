@@ -1,0 +1,5 @@
+# The return type folds the sum back onto a 24-hour clock.
+type Hour = wrap int{0..23}
+
+def shift(hour: int[0..23], offset: int) -> Hour:
+    return hour + offset

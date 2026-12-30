@@ -2,7 +2,7 @@
 
 Raptor is an experimental programming language and compiler for Linux x86-64. Write a calculation as a loop, inspect the work the compiler can eliminate, and run the result on live inputs.
 
-[First program](docs/guide.md) · [Language and compiler](docs/README.md) · [Proof coverage](certified/SOUNDNESS.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+[First program](docs/guide.md) · [32 runnable examples](examples/tour/README.md) · [Language and compiler](docs/README.md) · [Proof coverage](certified/SOUNDNESS.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 ## Two loops, one formula
 
@@ -29,10 +29,17 @@ The compiler still checks the input bound. [See how it avoids an overflowing int
 
 Use Linux x86-64 with Python 3.11+, Node.js 18+, GCC and G++ with C++17 support, GNU binutils, Bash and the GMP development headers. The compiler runs directly from this checkout. It uses the Python and Node standard libraries.
 
-On Ubuntu 24.04 or Debian 12 and newer, install the prerequisites and run these commands from the repository root.
+On Ubuntu 24.04 or Debian 12 and newer, install the prerequisites and clone the repository.
 
 ```sh
-sudo apt-get install python3 nodejs build-essential binutils libgmp-dev
+sudo apt-get install git python3 nodejs build-essential binutils libgmp-dev
+git clone https://github.com/DomTheDeveloper/raptor.git
+cd raptor
+```
+
+From the repository root, compile the example once and try two inputs.
+
+```sh
 ./raptor check examples/live/pair-distance.rap
 ./raptor build examples/live/pair-distance.rap -o build/pairs
 ./build/pairs 4
@@ -49,6 +56,19 @@ The two runs print `20` and `8333333332500000000`. The final command rebuilds th
 ```
 
 Look for `polynomial-jump` in the plan. The second example filters positive readings, adds one to each and sums their squares, giving `34`. The last command runs the quick checks. If a ZIP extractor dropped executable permissions, run `chmod +x raptor check.sh certified/src/raptor comparison/code/raptor comparison/code/src/link.sh` first.
+
+## Try the examples
+
+Start with the [source code tour](examples/tour/README.md). Each example includes inputs, the expected answer and a short explanation. Run any of these from the repository root.
+
+```sh
+./raptor run examples/tour/basics/clock-shift.rap --args '[22,5]'             # 3
+./raptor run examples/tour/collections/count-peaks.rap --args '[[1,4,2,5,3]]' # 2
+./raptor run examples/tour/pixels/alpha-blend.rap --args '[220,40,128]'       # 130
+./raptor run examples/tour/shortcuts/drum-machine.rap --args '[1000000000000,7]' # 250000000000
+```
+
+The last program describes a trillion clock ticks. Run `./raptor plan examples/tour/shortcuts/drum-machine.rap` and find `orbit-fold` to see how Raptor uses the repeating 16-step pattern.
 
 ## Explore the language
 

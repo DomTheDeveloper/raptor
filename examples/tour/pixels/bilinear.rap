@@ -1,0 +1,7 @@
+# Measure x and y in 256ths of a pixel. Round only after mixing both rows.
+type Fraction = Int(0, 256)
+
+def sample(nw: u8, ne: u8, sw: u8, se: u8, x: Fraction, y: Fraction):
+    let top = nw * (256 - x) + ne * x
+    let bottom = sw * (256 - x) + se * x
+    return (top * (256 - y) + bottom * y + 32768) / 65536

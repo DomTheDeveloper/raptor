@@ -1,0 +1,10 @@
+# Each order ships separately, so even a partly filled box counts.
+# Order sizes are nonnegative. Round each one up before adding the results.
+pure def boxes_for(size: int, items: int):
+    require size > 0
+    return (items + size - 1) / size
+
+pure def pack_orders(orders: int[], box_size: int):
+    require box_size > 0
+    let pack = partial(boxes_for, box_size)
+    return orders.map(pack).sum()

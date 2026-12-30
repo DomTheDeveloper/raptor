@@ -1,0 +1,86 @@
+{
+  "grayscale": {
+    "title": "RGB to grayscale",
+    "focus": "Use integer weights to preserve neutral gray values.",
+    "cases": [
+      [[255, 128, 0], 152],
+      [[0, 0, 0], 0],
+      [[255, 255, 255], 255],
+      [[82, 82, 82], 82],
+      [[0, 0, 255], 29]
+    ]
+  },
+  "rgb565": {
+    "title": "Pack an RGB565 pixel",
+    "focus": "Quantize three channels and pack the result into one 16-bit word.",
+    "cases": [
+      [[255, 128, 0], 64512],
+      [[0, 0, 0], 0],
+      [[255, 255, 255], 65535],
+      [[7, 3, 7], 0],
+      [[0, 255, 0], 2016]
+    ]
+  },
+  "alpha-blend": {
+    "title": "Alpha blending",
+    "focus": "Mix a foreground channel with an opaque background using an 8-bit opacity.",
+    "cases": [
+      [[220, 40, 128], 130],
+      [[220, 40, 0], 40],
+      [[220, 40, 255], 220],
+      [[0, 255, 128], 127]
+    ]
+  },
+  "bilinear": {
+    "title": "Bilinear sampling",
+    "focus": "Interpolate four corners with fixed-point coordinates and round just once.",
+    "cases": [
+      [[10, 70, 130, 250, 64, 128], 93],
+      [[10, 70, 130, 250, 0, 0], 10],
+      [[10, 70, 130, 250, 256, 256], 250],
+      [[0, 1, 0, 0, 128, 128], 0],
+      [[10, 70, 130, 250, 128, 128], 115]
+    ]
+  },
+  "box-blur": {
+    "title": "Box blur",
+    "focus": "Accumulate nine samples from a fixed-size patch and round their mean.",
+    "cases": [
+      [[[0, 0, 0, 0, 255, 0, 0, 0, 0]], 28],
+      [[[255, 255, 255, 255, 255, 255, 255, 255, 255]], 255],
+      [[[0, 0, 0, 0, 0, 0, 0, 0, 0]], 0],
+      [[[0, 1, 2, 3, 4, 5, 6, 7, 8]], 4]
+    ]
+  },
+  "sharpen": {
+    "title": "Sharpen a pixel",
+    "focus": "Boost local contrast and let the return type saturate the result.",
+    "cases": [
+      [[100, 85, 90, 95, 100], 130],
+      [[255, 0, 0, 0, 0], 255],
+      [[0, 255, 255, 255, 255], 0],
+      [[72, 72, 72, 72, 72], 72]
+    ]
+  },
+  "sobel": {
+    "title": "Sobel edge strength",
+    "focus": "Compare weighted columns of a 3×3 patch to detect vertical edges.",
+    "cases": [
+      [[[10, 50, 90], [20, 50, 100], [10, 50, 90]], 320],
+      [[[0, 0, 255], [0, 0, 255], [0, 0, 255]], 1020],
+      [[[255, 0, 0], [255, 0, 0], [255, 0, 0]], 1020],
+      [[[0, 0, 0], [255, 255, 255], [255, 255, 255]], 0]
+    ]
+  },
+  "ordered-dither": {
+    "title": "Ordered dithering",
+    "focus": "Tile four thresholds with coordinate parity to turn a gray value into black or white.",
+    "cases": [
+      [[128, 10, 8], 255],
+      [[128, 11, 8], 0],
+      [[128, 10, 9], 0],
+      [[128, 11, 9], 255],
+      [[0, 0, 0], 0]
+    ]
+  }
+}

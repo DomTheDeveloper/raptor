@@ -1,0 +1,12 @@
+# A sequencer visits 16 steps. Steps 0, 4, 8 and 11 trigger the kick.
+def kicks(ticks: int[0..1000000000000], start: int[0..15]):
+    step = start
+    hits = 0
+    for tick in range(ticks):
+        if step % 4 == 0:
+            if step != 12:
+                hits += 1
+        elif step == 11:
+            hits += 1
+        step = (step + 1) % 16
+    return hits

@@ -1,0 +1,7 @@
+# Repeat a 2-by-2 Bayer threshold pattern to make a monochrome image.
+def dither(gray: u8, x: int[0..65535], y: int[0..65535]):
+    if y % 2 == 0:
+        let cutoff = 32 if x % 2 == 0 else 160
+        return 255 if gray >= cutoff else 0
+    let cutoff = 224 if x % 2 == 0 else 96
+    return 255 if gray >= cutoff else 0

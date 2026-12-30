@@ -1,0 +1,42 @@
+{
+  "chessboard": {
+    "title": "All the squares on a chessboard",
+    "focus": "The compiler evaluates the entire sum once, counting squares of all eight sizes.",
+    "cases": [[[], 204]]
+  },
+  "concert-length": {
+    "title": "Concert length in seconds",
+    "focus": "Raptor folds the 32 bars into 64 seconds and leaves the duration of the pauses to the caller.",
+    "cases": [[[15], 94], [[0], 64], [[1], 66], [[600], 1264]]
+  },
+  "calendar": {
+    "title": "First day of each month",
+    "focus": "The month and leap flag admit just 24 combinations, so Raptor tabulates every result.",
+    "cases": [[[3, 1], 61], [[3, 0], 60], [[1, 0], 1], [[12, 1], 336]]
+  },
+  "tile-paths": {
+    "title": "Count tile layouts",
+    "focus": "Raptor replaces the branching recursion with a table of layout counts for lengths zero through 60.",
+    "cases": [[[12], 12], [[0], 1], [[1], 0], [[5], 2], [[60], 8745217]]
+  },
+  "round-robin": {
+    "title": "Round-robin tournament",
+    "focus": "Raptor turns both loops into a quadratic formula for the number of games.",
+    "cases": [[[16], 120], [[0], 0], [[1], 0], [[1000000], 499999500000]]
+  },
+  "filling-tank": {
+    "title": "Fill a tank with a rising flow rate",
+    "focus": "Raptor computes the volume with a quadratic formula that keeps both pump settings live.",
+    "cases": [[[5, 10, 2], 70], [[0, 10, 2], 0], [[1, 8, 0], 8], [[1000000, 500, 20], 10000490000000]]
+  },
+  "drum-machine": {
+    "title": "Count the kick drums",
+    "focus": "Raptor finds the 16-step cycle and sums whole repeats before counting the final beats.",
+    "cases": [[[12, 0], 4], [[0, 0], 0], [[2, 15], 1], [[1000000000000, 7], 250000000000]]
+  },
+  "carousel": {
+    "title": "Jump around a carousel",
+    "focus": "Raptor detects repeating seat numbers at run time and skips complete cycles.",
+    "cases": [[[10, 5], 2], [[0, 23], 0], [[6, 4], 0], [[1000000000000, 23], 8]]
+  }
+}

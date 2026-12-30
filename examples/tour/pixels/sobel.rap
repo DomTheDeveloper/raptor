@@ -1,0 +1,7 @@
+# The horizontal Sobel derivative is strongest along a vertical edge.
+type Row = u8[=3]
+
+def edge(top: Row, middle: Row, bottom: Row):
+    let left = top[0] + 2 * middle[0] + bottom[0]
+    let right = top[2] + 2 * middle[2] + bottom[2]
+    return max(right - left, left - right)

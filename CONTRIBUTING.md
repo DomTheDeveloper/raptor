@@ -9,7 +9,8 @@ Follow the [setup instructions](README.md#run-it). Run commands from the root of
 | Command | Coverage |
 | --- | --- |
 | `./raptor test` | Quick-start CLI programs, rejected inputs, native output and replay, collections, arithmetic policies, local services and image generation. |
-| `./raptor test --full` | Adds frontend regressions, build cache and optimizer tests, plugin loading, ISA exports and the native integration suite. Allow several minutes. |
+| `python3 examples/tour/run.py --all` | Runs the [source code tour](examples/tour/README.md) through the public CLI and checks the expected output for each input. |
+| `./raptor test --full` | Adds the source code tour, frontend regressions, build cache and optimizer tests, plugin loading, ISA exports and the native integration suite. Allow several minutes. |
 | `python3 tests/integration.py` | Builds the supported top-level examples, reuses and replays the outputs, then tests invalid inputs, receipts and artifacts. |
 | `scripts/check-proofs.sh` | Optional Lean 4.19.0 checks for generated proofs and selected standalone models. |
 

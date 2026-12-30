@@ -1,0 +1,9 @@
+# Keep six green bits and five each for red and blue in one 16-bit word.
+object RGB565:
+    red: UInt(5)
+    green: UInt(6)
+    blue: UInt(5)
+
+def encode(red: u8, green: u8, blue: u8) -> Packed(RGB565):
+    pixel = RGB565(red / 8, green / 4, blue / 8)
+    return packed(pixel)

@@ -1,0 +1,4 @@
+# Approximate luma with weights that sum to 256, so grays stay unchanged.
+def luma(red: u8, green: u8, blue: u8):
+    let weighted = 77 * red + 150 * green + 29 * blue
+    return (weighted + 128) / 256

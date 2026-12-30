@@ -1,0 +1,13 @@
+def days(month, leap):
+    if month == 2:
+        return 28 + leap
+    if month == 4 or month == 6 or month == 9 or month == 11:
+        return 30
+    return 31
+
+# January 1 is day one. Pass 1 for a leap year and 0 otherwise.
+def first_day(month: int[1..12], leap: int[0..1]):
+    day = 1
+    for earlier in range(1, month):
+        day += days(earlier, leap)
+    return day

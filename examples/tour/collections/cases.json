@@ -1,0 +1,82 @@
+{
+  "heating-demand": {
+    "title": "Heating degree days",
+    "focus": "Filter cooler days and add their shortfalls in a single comprehension.",
+    "cases": [
+      [[[12, 19, 18, 15], 18], 9],
+      [[[], 18], 0],
+      [[[-6, 0, 4], 0], 6],
+      [[[18, 19, 20], 18], 0]
+    ]
+  },
+  "pack-orders": {
+    "title": "Pack separate orders",
+    "focus": "Bind the box size once with partial and map the resulting function over orders.",
+    "cases": [
+      [[[5, 6, 7, 0], 6], 4],
+      [[[1, 1, 1], 12], 3],
+      [[[6, 12], 6], 3],
+      [[[], 8], 0]
+    ]
+  },
+  "print-queue": {
+    "title": "Printer backlog",
+    "focus": "Carry the pending page count through each minute with a left fold.",
+    "cases": [
+      [[[12, 1, 0, 9], 5], 4],
+      [[[0, 0, 10], 4], 6],
+      [[[8, 2, 0], 4], 0],
+      [[[], 4], 0]
+    ]
+  },
+  "goal-streak": {
+    "title": "Longest step streak",
+    "focus": "Track both the current run and the longest run seen so far.",
+    "cases": [
+      [[[4500, 8200, 9000, 3500, 8100, 8000, 9200], 8000], 3],
+      [[[5, 5, 0], 5], 2],
+      [[[2, 3, 4], 5], 0],
+      [[[], 5], 0]
+    ]
+  },
+  "deepest-drop": {
+    "title": "Falling water levels",
+    "focus": "Compare each reading with the highest level reached so far.",
+    "cases": [
+      [[[7, 2, 9, 6, 3, 11]], 6],
+      [[[-5, -4, -10]], 6],
+      [[[1, 2, 3]], 0],
+      [[[]], 0]
+    ]
+  },
+  "count-peaks": {
+    "title": "Count summits",
+    "focus": "Use neighboring samples to distinguish sharp peaks from flat ridges.",
+    "cases": [
+      [[[1, 4, 2, 5, 3, 3]], 2],
+      [[[1, 2, 2, 1]], 0],
+      [[[4, 2]], 0],
+      [[[]], 0]
+    ]
+  },
+  "storm-windows": {
+    "title": "Rainfall alerts",
+    "focus": "Add the incoming hour and subtract the outgoing hour from a rolling total.",
+    "cases": [
+      [[[1, 2, 5, 3, 1, 0], 9], 2],
+      [[[4, 4, 4], 12], 1],
+      [[[10, 10], 5], 0],
+      [[[], 10], 0]
+    ]
+  },
+  "podium": {
+    "title": "Medal standings",
+    "focus": "Accumulate counts for teams 1 through 3 and break ties by team number.",
+    "cases": [
+      [[[3, 1, 2, 3, 2, 3]], 3],
+      [[[2, 1, 2, 1]], 1],
+      [[[0, 4, 2, -1]], 2],
+      [[[]], 0]
+    ]
+  }
+}

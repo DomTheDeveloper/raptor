@@ -1,0 +1,10 @@
+# Cover a path with tiles of length two or three. Order matters.
+def layouts(length):
+    if length == 0:
+        return 1
+    if length < 2:
+        return 0
+    return layouts(length - 2) + layouts(length - 3)
+
+def paths(length: int[0..60]):
+    return layouts(length)

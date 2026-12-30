@@ -1,0 +1,7 @@
+# Each bar lasts four beats at 120 beats per minute.
+def seconds(bars):
+    return bars * 4 * 60 / 120
+
+# The piece has 32 bars and two pauses of a duration chosen at the show.
+def show_seconds(pause: int[0..600]):
+    return seconds(32) + 2 * pause

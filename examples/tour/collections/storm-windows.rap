@@ -1,0 +1,11 @@
+# Count overlapping three-hour windows with at least the given rainfall.
+def storm_windows(rain: int[], threshold: int) -> int:
+    var total = 0
+    var alerts = 0
+    for i in range(len(rain)):
+        total += rain[i]
+        if i >= 3:
+            total -= rain[i - 3]
+        if i >= 2 and total >= threshold:
+            alerts += 1
+    return alerts
