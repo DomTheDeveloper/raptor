@@ -100,8 +100,21 @@ int main(int argc,char **) {
   if(!text&&!f.params.every(p=>p.type==='int'&&!p.num&&p.domain&&
      p.domain[0]>=0n&&p.domain[1]<=9223372036854775807n))return null;
   const jump={};
-  const code=fs.length===1&&scalar(f.body)?fast(fs,'raptor_run',true,null,jump):
+  let code=fs.length===1&&scalar(f.body)?fast(fs,'raptor_run',true,null,jump):
     require('./orbit').compile(fs,'raptor_run',null,jump)||fast.jumpCli(fs,'raptor_run',jump);
+  // A range sum may have erased the loop before code generation. Its
+  // expanded intermediates can exceed a word even when the polynomial
+  // jump proves that the answer fits. Retry the checked source loop only
+  // if these forms still refer to the same entry and its input contract.
+  if(!code&&f.rangeSum&&!reduced){
+    try{
+      const original=fast.withContracts(R.compile(src,{optimize:false}));
+      code=fast.jumpCli(original,'raptor_run',jump);
+    }catch(e){
+      // A large constant range can require folding just to be admitted.
+      if(!e?.diagnostic)throw e;
+    }
+  }
   const symbolic=jump.kind?{symbolic:jump}:{};
   if(!code)return text&&fs.length===1&&scalar(f.body)?widePosition(f,linux):null;
   const args=text?['reinterpret_cast<const uint8_t*>(argv[1])','int64_t(n)']:f.params.map((_,i)=>'a'+i);
