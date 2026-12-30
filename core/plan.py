@@ -225,7 +225,8 @@ extern "C" __attribute__((used)) int raptor_main(long argc, char **argv) {
 }
 """
                 meta = dict(runtime="linux-x86_64-direct", scan=b["cli"]["kind"],
-                            arithmetic="checked standalone", machine_fast_path=True)
+                            arithmetic="checked standalone", machine_fast_path=True,
+                            parameters=["text"])
             else:
                 files["kernel.c"] = b["code"].encode()
                 abi = "bytes"
@@ -255,6 +256,7 @@ extern "C" __attribute__((used)) int raptor_main(long argc, char **argv) {
                 if out.get("parallel"):
                     flags += ["-fopenmp"]
                 meta = dict(
+                    parameters=obj["parameters"],
                     machine_fast_path=out["fast"],
                     arithmetic="checked standalone" if out.get("standalone") else "exact GMP fallback",
                     return_type=g.get("type"),

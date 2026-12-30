@@ -21,6 +21,9 @@ function makePlan(s,input) {
         p.bytes.cli=require('./bytes/cli')(p.bytes,flags?flags[1].split(' '):[]);
     }
     if (!p.g.ok || p.bytes) return p;
+    // Preserve the source ABI before optimization consumes the checked AST.
+    // argv alone cannot distinguish a byte sequence from a list of integers.
+    p.parameters=require('../certified/src/engine.js').look(s).at(-1).params.map(x=>x.type);
     // Only the original determines admission. A refused rewrite falls back
     // to that same checked source, with no rewrite steps in the certificate.
     const alt=input.candidate;

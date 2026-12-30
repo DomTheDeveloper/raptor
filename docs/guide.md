@@ -47,6 +47,10 @@ pure def demo(readings: int[], offset: int):
 
 The first call prints **34**. The filter keeps 2 and 4. `compose(square, adjust)` applies `adjust` first, so the sum is 3² + 5². With no offset the result is **20**. An empty list gives **0**.
 
+For an integer parameter, pass a JSON integer or a string of decimal digits with an optional sign. For a list, pass a JSON array. A `text` parameter accepts a string encoded as UTF-8 or a list of bytes from 0 to 255. A three-byte list such as `[65,66,67]` and the string `"ABC"` have the same length. When a text argument contains a zero byte, `run` and `exec` use the VM with the checked source because a native command-line argument cannot contain that byte. The integer output and error exit status stay the same.
+
+For programs with a step limit, supply `--fuel` separately from the arguments. The supported range is 0 through 9,007,199,254,740,991 so the VM can count each step exactly. Omitting a function argument is an arity error even if you supply a fuel limit.
+
 Raptor resolves the callback during compilation. Its captured offset can vary on each call. Run `./raptor plan examples/functional.rap` and look for the line about visiting each element of `readings` once. The filter, map and sum share a single pass.
 
 ## Keep the executable

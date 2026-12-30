@@ -5,6 +5,7 @@ import ctypes as C
 import hashlib
 import json
 import math
+import re
 import subprocess
 import sys
 import tempfile
@@ -64,10 +65,14 @@ def graph(lib, args):
     print(json.dumps(list(buf[128 - n :])))
 
 
+class LongDecimal(str):
+    """An integer JSON token too large for Python's decimal conversion limit."""
+
+
 def argument_array(text):
     """Check the CLI shape before a potentially expensive build or replay."""
     try:
-        args = json.loads(text)
+        args = json.loads(text, parse_int=lambda s: int(s) if len(s) <= 640 else LongDecimal(s))
     except json.JSONDecodeError as e:
         raise ValueError(f"--args expects a JSON array. {e.msg} at line {e.lineno}, column {e.colno}") from e
     except (ValueError, RecursionError) as e:
@@ -76,14 +81,64 @@ def argument_array(text):
     return args
 
 
-def execute(dest, ir, a):
+def native_arguments(types, args):
+    """Convert checked JSON arguments without conflating text, lists and numbers."""
+    need(len(args) == len(types), f"ArityError: expected {len(types)} arguments, got {len(args)}")
+
+    def decimal(value):
+        if type(value) in (int, LongDecimal):
+            return str(value)
+        need(type(value) is str, "InvalidError: expected an exact integer")
+        need(re.fullmatch(r"[+-]?[0-9]+", value),
+             "NumberFormatError: expected a decimal integer")
+        return value
+
+    def byte(value):
+        digits = decimal(value)
+        magnitude = digits.lstrip("+-").lstrip("0") or "0"
+        need(len(magnitude) <= 3 and int(magnitude) <= 255 and
+             (not digits.startswith("-") or magnitude == "0"), "InvalidError: expected a byte in 0..255")
+        return int(magnitude)
+
+    call = []
+    for kind, value in zip(types, args):
+        if kind.startswith("text"):
+            need(type(value) in (str, list), "TypeMismatchError: expected text or a byte array")
+            # Match the VM's TextEncoder on unpaired JSON surrogate escapes.
+            data = (re.sub(r"[\ud800-\udfff]", "\ufffd", value).encode("utf-8")
+                    if type(value) is str else bytes(map(byte, value)))
+            call.append(data)
+        elif kind.startswith("int["):
+            need(type(value) is list, "TypeMismatchError: expected a list of integers")
+            call.append("[" + ",".join(map(decimal, value)) + "]")
+        else:
+            call.append(decimal(value))
+    return call
+
+
+def execute(dest, record, a):
+    ir = record["ir"]
     args = a.values
     abi = ir["abi"]
     dest = dest.resolve()
     if abi in ("ledger", "rows", "bundle"):
         need(a.input and not args, "provide --input pairs.csv")
         call = [str(a.input)]
-    elif abi in ("integer", "series"):
+    elif abi == "integer":
+        call = native_arguments(ir["detail"]["parameters"], args)
+        if any(isinstance(value, bytes) and b"\0" in value for value in call):
+            # POSIX argv cannot carry embedded NULs. The reference VM receives
+            # the original JSON and the same checked source from the receipt.
+            with tempfile.TemporaryDirectory() as tmp:
+                source = Path(tmp) / "program.rap"
+                source.write_bytes(record["source_text"][0].encode())
+                raise SystemExit(subprocess.call([
+                    "node", ROOT / "certified/src/raptor", *plugins.flags(),
+                    "run", source, a.args, str(a.fuel), "--native-output",
+                ]))
+        if ir["detail"].get("mode") in ("mayhalt", "nohalt", "somehalt", "splithalt"):
+            call.append(str(a.fuel))
+    elif abi == "series":
 
         def arg(v):
             if type(v) == str:
@@ -95,8 +150,6 @@ def execute(dest, ir, a):
             raise ValueError("expected integer, string or list of integers")
 
         call = [arg(x) for x in args]
-        if ir["detail"].get("mode") in ("mayhalt", "nohalt", "somehalt", "splithalt"):
-            call.append(str(a.fuel))
     elif abi == "vm":
         call = [a.args, str(a.fuel)]
     elif abi == "graph":
@@ -368,6 +421,7 @@ Run ./raptor COMMAND --help for command options.""",
     a = cli.parse_args()
     if a.cmd in ("run", "exec"):
         a.values = argument_array(a.args)
+        need(0 <= a.fuel <= 2**53 - 1, "PolicyError: --fuel must be in 0..9007199254740991")
     plugins.select(a.plugin)
     if plugins.selected and a.cmd not in {
         "check", "plan", "emit", "build", "run", "exec", "verify", "certify",
@@ -503,7 +557,7 @@ Run ./raptor COMMAND --help for command options.""",
     if a.cmd in ("verify", "exec"):
         c = verify(a.artifact, getattr(a, "source", None), getattr(a, "quick", False))
         if a.cmd == "exec":
-            return execute(a.artifact, c["ir"], a)
+            return execute(a.artifact, c, a)
         return out(
             dict(
                 status="hashes only" if a.quick else "reproduced",
@@ -538,7 +592,7 @@ Run ./raptor COMMAND --help for command options.""",
         with tempfile.TemporaryDirectory() as d:
             dest = Path(d) / "program"
             c, status = build(a.files, dest, opts)
-            return execute(dest, c["ir"], a)
+            return execute(dest, c, a)
     dest = a.out or Path(a.files[0].stem)
     if a.release_every <= 0:
         cli.error("--release-every requires a positive integer")

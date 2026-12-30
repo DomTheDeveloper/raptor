@@ -110,7 +110,9 @@ try{
     const b=Buffer.alloc(1);return fs.readSync(0,b,0,1,null)?b[0]:-1;
    }});
    const c=R.check(src);
-   if(c.ok&&c.fallible){
+   // The outer CLI can route binary text through the VM. Preserve the
+   // native integer stdout and exit status even for declared failures.
+   if(c.ok&&c.fallible&&!(cmd==='run'&&process.argv[6]==='--native-output')){
     const out=r.ok?{ok:true,type:c.type,value:c.type==='text'?new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(r.value):String(r.value)}:
        {ok:false,error:r.code,message:r.message};
     console.log(JSON.stringify(out));
