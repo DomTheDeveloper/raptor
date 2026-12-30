@@ -29,7 +29,9 @@ const cases=[squares,squares.replace('0..7','0..0'),squares.replace('0..7','1..1
 const cpp=['#include <cassert>','#include <iostream>'],checks=['int main(){'],rows=[];
 let valid=0;
 for(const [i,src] of cases.entries()){
-  const fn=R.take(src),id='raptor_arm'+i,code=fast(fn,id),params=fn.at(-1).params;
+  // Preserve the exact loop for the VM and exercise the shortcut pass
+  // independently of the earlier range-sum optimization.
+  const fn=R.compile(src,{optimize:false}),id='raptor_arm'+i,code=fast(fn,id),params=fn.at(-1).params;
   assert(code.includes('Polynomial jump'),src);
   if(src===squares)assert(code.includes('uint64_t(w0) <= 1'));
   if(src===nested)assert(code.includes('w0 == 2'));

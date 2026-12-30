@@ -44,8 +44,11 @@ const triple=bytes.replace('    return 2*s+t',`    u = 11
 const affine='Collapsed affine range.',fused='Fused independent scans.';
 const cpp=[],checks=[],data=[];
 let count=0;
+// Test the affine pass on checked loops. The normal frontend can already
+// replace them with closed forms before this pass sees the program.
+const loops=source=>E.compile(source,{optimize:false});
 function kernel(source,name){
-  const fns=E.take(source),k='raptor_'+name,code=fast(fns,k);
+  const fns=loops(source),k='raptor_'+name,code=fast(fns,k);
   const scan=source.includes('in buf:');
   assert(code.includes(scan?fused:affine),source);
   if(scan)assert.equal(code.split('[pos]').length-1,1);
@@ -55,9 +58,11 @@ function kernel(source,name){
 }
 function test(source,name,inputs,cell){
   const {k,fns}=kernel(source,name);
+  const optimized=E.compile(source);
   for(const args of inputs){
     const r=VM.execute(fns,args);
     assert(r.ok,r.message);
+    assert.equal(VM.execute(optimized,args).value,r.value);
     data.push((cell?args[0].length+' '+args[0].join(' '):args.join(' '))+' '+r.value);
     ++count;
   }
@@ -108,7 +113,7 @@ for(const s of [
   bytes.replace('buf: text','buf: text, more: text').replace('for x in buf:\n        t','for x in more:\n        t'),
   bytes.replace('x*x','x*9223372036854775807')
 ]){
-  const code=fast(E.take(s));
+  const code=fast(loops(s));
   assert(!code.includes(affine)&&!code.includes(fused),s);
 }
 for(const mutate of [
@@ -122,16 +127,18 @@ for(const mutate of [
   f=>f.body[2].body[0].e.b.wraps=true,
   f=>f.body[3].e.flow=true
 ]){
-  const [f]=E.compile(triangle);
+  const [f]=loops(triangle);
   mutate(f);
   let emitted=false;
   assert.equal(require('../src/collapse')(f,new Map([['n',{id:'n',lo:0n,hi:1024n}]]),()=>{emitted=true}),false);
   assert(!emitted);
 }
-assert(standalone(bounded,true).code.includes(affine));
+assert(E.compile(bounded)[0].rangeSum);
+assert(standalone(bounded,true).code.includes('foldResult'));
 assert(standalone(bytes,true).code.includes(fused));
 const full=emit(fixed);
-assert(full.ok&&full.code.includes(affine));
+assert(full.ok&&full.fast&&full.code.includes('33550321')&&full.code.includes('8197'));
+assert(emit(dynamic).code.includes(affine));
 assert(!emit(fixed,'raptor_run',{fast:false}).code.includes(affine));
 
 const limits=`
@@ -154,7 +161,7 @@ if(process.env.BENCH){
   try{
     entry.exports=()=>false;
     for(const [src,name] of [[bounded,'range'],[bytes,'scan']]){
-      const baseline=fast(E.take(src),'raptor_old_'+name);
+      const baseline=fast(loops(src),'raptor_old_'+name);
       assert(baseline.includes('for (')&&!baseline.includes(affine)&&!baseline.includes(fused));
       cpp.push(baseline);
     }

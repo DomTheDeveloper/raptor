@@ -12,6 +12,14 @@ const yes=(name,src,...runs)=>{
 };
 const no=(name,src,code,line)=>{const c=R.check(src);ok(!c.ok&&c.code===code&&(!line||c.line===line),name,'is refused with',code,line||'','and not',c.ok?'accepted':c.code+' '+c.line+' '+c.message)};
 
+// A plain def requires a proof. Check its diagnostic as well as the
+// explicit mayhalt program, its actual fuel check and all original outputs.
+function limited(line,name,src,...runs){
+ no(name+' needs a proof',src.replace(/^mayhalt def /gm,'def '),'UnboundedError',line);
+ ok(R.run(src,runs[0][0],{fuel:0}).code==='FuelExhaustedError',name,'counts steps');
+ ok(yes(name,src,...runs).service,name,'native code counts steps');
+}
+
 // ---- A text of a fixed length, and one of any length, next to an array.
 yes('a text of a fixed length','def main(a: text[=3], b: text[9], xs: int[4], n: int) -> int:\n    var t = a[0] * 100 + len(b)\n    for i in range(3):\n        t = t * 7 + a[i]\n    for c in b:\n        t = t * 3 + c\n    return t * n + sum(xs)\n',[['abc','de',[1,2],3],90000954]);
 
@@ -25,7 +33,7 @@ yes('tail call','def rev(a: int[50], i: int[0..50]):\n    let j = len(a) - 1 - i
 yes('returned tail call','def go(a: int[=3], b: int[=3], d: int[0..9]) -> int:\n    a[d % 3] += d\n    if d == 0:\n        return a[0] * 100 + b[0]\n    return go(b, a, d - 1)\ndef main(n: int[0..9]) -> int:\n    var x: int[=3] = 0\n    var y: int[=3] = 1\n    let r = go(x, y, n)\n    return r * 1000000 + sum(x) * 1000 + sum(y)\n',[[4],4006007],[[0],1000003]);
 yes('a result and a change','def inc(a: int[=5]) -> int:\n    a[0] += 1\n    return a[0]\ndef main(n: int) -> int:\n    var a: int[=5] = 0\n    var t = 0\n    if n > 3 and inc(a) > 0 or inc(a) == 1:\n        t = 100\n    let u = inc(a) + inc(a) * 10\n    return t + u * 1000 + a[0]\n',[[5],32103],[[2],32103]);
 yes('in a test','def inc(a: int[=5]) -> int:\n    a[0] += 1\n    return a[0]\ndef main(n: int) -> int:\n    var a: int[=5] = 0\n    var t = 0\n    while t < 100 and inc(a) < n:\n        t += 1\n    a[1] = inc(a)\n    a[abs(inc(a)) % 5] = 77\n    return t * 1000 + a[1] * 100 + a[2]\n',[[5],4677]);
-yes('while once(xs)','def once(a: int[50]) -> bool:\n    var swapped = false\n    for i in range(1, len(a)):\n        if a[i - 1] > a[i]:\n            a[i - 1], a[i] = a[i], a[i - 1]\n            swapped = true\n    return swapped\ndef main(xs: int[50]) -> int:\n    while once(xs):\n        pass\n    var t = 0\n    for x in xs:\n        t = t * 10 + x\n    return t\n',[[[3,1,2,9,4]],12349]);
+limited(9,'while once(xs)','def once(a: int[50]) -> bool:\n    var swapped = false\n    for i in range(1, len(a)):\n        if a[i - 1] > a[i]:\n            a[i - 1], a[i] = a[i], a[i - 1]\n            swapped = true\n    return swapped\nmayhalt def main(xs: int[50]) -> int:\n    while once(xs):\n        pass\n    var t = 0\n    for x in xs:\n        t = t * 10 + x\n    return t\n',[[[3,1,2,9,4]],12349]);
 yes('read before the change','def inc(a: int[=2]) -> int:\n    a[0] += 1\n    return 10\ndef main(n: int) -> int:\n    var a: int[=2] = n\n    return a[0] * 1000 + inc(a) + a[0]\n',[[3],3014]);
 yes('through two functions','def set(a: int[5], v: int):\n    for i in range(len(a)):\n        a[i] = v\ndef more(a: int[5], v: int):\n    set(a, v + 1)\ndef main(xs: int[5]) -> int:\n    if len(xs) > 0 and xs[0] == 5:\n        more(xs, 1)\n        if xs[0] == 5:\n            return 1\n        return xs[0] + 100\n    return 0\n',[[[5]],102],[[[4]],0]);
 yes('rows and columns','def f(a: int[=3][=4], n: int):\n    a[1][2] = n\n    a[0][0] += 5\ndef main(n: int) -> int:\n    var a: int[=3][=4] = 2\n    f(a, n)\n    return a[0][0] * 100 + a[1][2] * 10 + a[2][3]\n',[[6],762]);
@@ -51,7 +59,7 @@ yes('a list is searched, before and after pop','halt def find(a: int[1000], x: i
 yes('a list has to be long enough','halt def first(a: int[8]) -> int:\n    require len(a) >= 1\n    return a[0] + a[len(a) - 1]\nhalt def main(n: int[0..8]) -> int:\n    list xs: int[8] = []\n    for i in range(n):\n        append(xs, i + 5)\n    if len(xs) >= 1:\n        return first(xs)\n    return 0 - 1\n',[[0],-1],[[1],10],[[8],17]);
 yes('a list and recursion','halt def total(a: int[64], i: int) -> int:\n    require i >= 0\n    if i >= len(a):\n        return 0\n    return a[i] + total(a, i + 1)\nhalt def main(n: int[0..64]) -> int:\n    list xs: int[64] = []\n    for i in range(n):\n        append(xs, i * 3)\n    return total(xs, 0)\n',[[0],0],[[64],6048],[[7],63]);
 yes('a list of small elements','def fill(a: u8[16], v: u8):\n    for i in range(len(a)):\n        a[i] = v\ndef main(n: int[0..16], v: u8) -> int:\n    list xs: u8[16] = [1, 2]\n    fill(xs, v)\n    for i in range(n):\n        if len(xs) < 16:\n            append(xs, 7)\n    var t = 0\n    for x in xs:\n        t += x\n    return t\n',[[0,9],18],[[16,255],608],[[3,0],21]);
-yes('a list and a step limit','def steps(a: int[9]) -> int:\n    var n = 27\n    var c = 0\n    if len(a) > 0:\n        n = a[0]\n    while n > 1:\n        if n % 2 == 0:\n            n = n / 2\n        else:\n            n = 3 * n + 1\n        c += 1\n    return c\ndef main(n: int[0..100000]) -> int:\n    list xs = []\n    append(xs, n)\n    append(xs, n + 1)\n    return steps(xs) + len(xs)\n',[[27],113],[[97],120],[[1],2]);
+limited(6,'a list and a step limit','mayhalt def steps(a: int[9]) -> int:\n    var n = 27\n    var c = 0\n    if len(a) > 0:\n        n = a[0]\n    while n > 1:\n        if n % 2 == 0:\n            n = n / 2\n        else:\n            n = 3 * n + 1\n        c += 1\n    return c\nmayhalt def main(n: int[0..100000]) -> int:\n    list xs = []\n    append(xs, n)\n    append(xs, n + 1)\n    return steps(xs) + len(xs)\n',[[27],113],[[97],120],[[1],2]);
 yes('two lists','def move(a: int[9], b: int[9]):\n    let n = min(len(a), len(b))\n    for i in range(n):\n        a[i], b[i] = b[i], a[i]\ndef main(n: int[0..9]) -> int:\n    list xs = [1, 2, 3]\n    list ys: int[9] = []\n    for i in range(n):\n        append(ys, i + 10)\n    move(xs, ys)\n    var t = 0\n    for x in xs:\n        t = t * 100 + x\n    for y in ys:\n        t = t * 100 + y\n    return t\n',[[0],10203],[[2],1011030102]);
 yes('assignment to an element of a list','def main(n: int[0..9]) -> int:\n    list xs = [4, 5, 6]\n    list ys: u8[20] = []\n    for i in range(n):\n        append(ys, i)\n    xs[1] = 50\n    xs[0] += 3\n    xs[0], xs[2] = xs[2], xs[0]\n    for i in range(len(ys)):\n        ys[i] = ys[i] * 2 + 1\n    if n > 3 and len(ys) > n - 1:\n        ys[n - 1] = 200\n    var t = 0\n    for x in xs:\n        t = t * 100 + x\n    for y in ys:\n        t = t * 100 + y\n    return t\n',[[0],65007],[[2],650070103],[[5],650070103050900n]);
 no('a snapshot stays as it is','def fill(a: int[16]):\n    for i in range(len(a)):\n        a[i] = 1\ndef main(n: int[0..16]) -> int:\n    list xs: int[16] = [1, 2]\n    snapshot ys = xs\n    fill(ys)\n    return n\n','ImmutableError',7);
@@ -105,7 +113,10 @@ no('let','def f(a: int[5]):\n    if len(a) > 0:\n        a[0] = 1\ndef main(n: i
 no('text','def f(a: text):\n    if len(a) > 0:\n        a[0] = 1\ndef main(xs: text) -> int:\n    f(xs)\n    return 0\n','ImmutableError',3);
 no('any value','def f(a: int[5]):\n    if len(a) > 0:\n        a[0] = 1000\ndef main(n: int) -> int:\n    var a: int[0..9][=5] = 0\n    f(a)\n    return a[0]\n','TypeMismatchError',6);
 no('a value of a function without a result','def f(a: int[5]):\n    if len(a) > 0:\n        a[0] = 4\ndef main(xs: int[5]) -> int:\n    let x = f(xs)\n    return x\n','TypeMismatchError',5);
-no('a result that is not declared','def f(n: int):\n    return n\ndef main(n: int) -> int:\n    f(n)\n    return 0\n','TypeMismatchError',2);
+const inferred='def f(n: int):\n    return n\ndef main(n: int) -> int:\n    f(n)\n    return 0\n';
+yes('an inferred result can be discarded',inferred,[[7],0]);
+yes('an inferred result can be used',inferred.replace('f(n)\n    return 0','return f(n)'),[[7],7]);
+no('the declared result must match',inferred.replace('int):','int) -> bool:'),'TypeMismatchError',2);
 no('a missing result','def f(n: int) -> int:\n    if n > 3:\n        return\n    return 2\ndef main(n: int) -> int:\n    return f(n)\n','TypeMismatchError',3);
 
 // ---- Slices, [... for ...], in, max and min of an array, places from the end, pop inside an expression.
@@ -180,7 +191,7 @@ def main(xs: int[12], n: int) -> int:
 whole('in order, assigned','list st: int[20] = xs\n    if len(st) < 4:\n        return 0\n    st[len(st) - 2] += pop(st)\n    st[0], st[1] = st[1], pop(st)\n    append(st, len(st) * 10 + pop(st))\n    return st[0] * 1000 + sum(st)',[[[3,4,2,5],0],4031]);
 whole('a loop that pops in its test','list st: int[20] = xs\n    var t = 0\n    while len(st) > 0 and pop(st) > n:\n        t += 1\n    return t * 10 + len(st)',[[[1,5,6,7],5],21],[[[9],5],10],[[[],5],0]);
 whole('in, only where it is asked for','return 1 if n > 0 and n <= len(xs) and xs[n - 1] in xs[1:] else 0',[[[1,2,3],1],0],[[[1,2,3],3],1],[[[1],9],0],[[[4,4],1],1]);
-yes('one name for lists in several branches','def main(xs: int[20], n: int) -> int:\n    var t = 0\n    if n > 3:\n        let ys = xs[1:]\n        t += sum(ys)\n    elif n > 1:\n        list ys: int[30] = xs\n        append(ys, 1)\n        t += len(ys)\n    else:\n        let ys = 5\n        t += ys\n    for ys in xs:\n        t += ys * 10\n    while t in xs:\n        t += 1\n        if t == 3:\n            break\n    let zs = [x for x in xs if x > t]\n    var ys = xs\n    return t * 100 + len(zs) * 10 + len(ys)\n',[[[1,2],1],3502],[[[1,2],2],3302],[[[1,2],4],3202]);
+limited(15,'one name for lists in several branches','mayhalt def main(xs: int[20], n: int) -> int:\n    var t = 0\n    if n > 3:\n        let ys = xs[1:]\n        t += sum(ys)\n    elif n > 1:\n        list ys: int[30] = xs\n        append(ys, 1)\n        t += len(ys)\n    else:\n        let ys = 5\n        t += ys\n    for ys in xs:\n        t += ys * 10\n    while t in xs:\n        t += 1\n        if t == 3:\n            break\n    let zs = [x for x in xs if x > t]\n    var ys = xs\n    return t * 100 + len(zs) * 10 + len(ys)\n',[[[1,2],1],3502],[[[1,2],2],3302],[[[1,2],4],3202]);
 yes('a list in a loop starts again in each trip','def main(xs: int[20], n: int[0..50]) -> int:\n    var k = 0\n    var t = 0\n    while k < n:\n        let ys = [x + k for x in xs]\n        var zs: int[=20] = 0\n        for i in range(len(ys)):\n            zs[i] = ys[i]\n        t += sum(zs)\n        k += 1\n    return t\n',[[[1,2],3],15]);
 yes('small elements','def main(xs: u8[20], n: int) -> int:\n    let ys = [x for x in xs if x > 200]\n    return sum(ys) + max(xs[:3]) if len(xs) > 2 else 0\n',[[[255,1,3,201],0],711]);
 yes('two lists read together','def main(xs: int[9]) -> int:\n    list ys: int[9] = xs\n    var t = 0\n    for y in ys:\n        for z in ys:\n            t = t * 3 + y - z\n    return t\n',[[[1,2]],-6]);
@@ -400,7 +411,14 @@ try{
   });
   fs.writeFileSync(w+'/p'+lot+'.cpp',head+'#include <stdint.h>\n#include <algorithm>\n#include <vector>\n'+code+'int main(){'+calls+'}');
  }
- const out=cp.execFileSync('bash',['-c','for i in $(seq 0 '+lots+');do { s="-fsanitize=undefined,address -fno-sanitize-recover=all"; [ $i = '+lots+' ] && s=; g++ -std=c++17 -O1 -w $s p$i.cpp -lgmpxx -lgmp -o p$i && ./p$i >o$i; } & l[i]=$!;done;for j in "${l[@]}";do wait $j || exit 1;done;cat o?'],{cwd:w,encoding:'utf8',stdio:['ignore','pipe','inherit'],env:{...process.env,ASAN_OPTIONS:'detect_leaks=0'}}).trim().split('\n');
+ // Each generated translation unit contains many programs. Compile one
+ // at a time to keep peak memory bounded under both sanitizers.
+ const out=[];
+ for(let i=0;i<=lots;i++){
+  const flags=i===lots?[]:['-fsanitize=undefined,address','-fno-sanitize-recover=all'];
+  cp.execFileSync(process.env.CXX||'g++',['-std=c++17','-O1','-w',...flags,'p'+i+'.cpp','-lgmpxx','-lgmp','-o','p'+i],{cwd:w,stdio:'inherit'});
+  out.push(...cp.execFileSync(path.join(w,'p'+i),[],{cwd:w,encoding:'utf8',env:{...process.env,ASAN_OPTIONS:'detect_leaks=0'}}).trim().split('\n'));
+ }
  const got=new Map();for(const l of out){const [i,k,v]=l.split(' '),at=i+' '+k;got.set(at,[...got.get(at)||[],v])}
  jobs.forEach(({name,e,runs},i)=>runs.forEach(([args,want],k)=>{const g=got.get(i+' '+k)||[];ok(g.length===(e.fast?2:1)*(i<shared?1:2),'native',name,'ran');for(const v of g)ok(v===String(want),'native',name,JSON.stringify(args,(k,v)=>typeof v==='bigint'?String(v):v),'gives',v,'and not',want)}));
 }finally{fs.rmSync(w,{recursive:true,force:true})}

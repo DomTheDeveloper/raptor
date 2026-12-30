@@ -85,7 +85,7 @@ function compare(src){
   const fns=R.compile(src),name='raptor_bits'+kernels++,kernel=fast(fns,name);
   assert(kernel.includes('const int64_t foldResult'),src);
   cpp+=kernel;
-  const [[,top],[lo,high]]=fns[0].params.map(p=>p.domain);
+  const [[bottom,top],[lo,high]]=fns[0].params.map(p=>p.domain);
   const inputs=[0n,1n,2n,3n,4n,7n,8n,16n,17n,31n,63n,127n,255n,256n,257n,1023n,
     0x5555555555555555n,1n<<46n,1n<<62n,max-1n,max];
   const rows=[];
@@ -95,16 +95,16 @@ function compare(src){
     rows.push('{'+[t,u,r.value].map(fast.lit).join(',')+'}');
   }
   for(let i=0;i<inputs.length;i++){
-    const t=inputs[i]%(top+1n),u=lo+inputs[inputs.length-1-i]%(high-lo+1n);
+    const t=bottom+inputs[i]%(top-bottom+1n),u=lo+inputs[inputs.length-1-i]%(high-lo+1n);
     add(t,u);add(t,lo);
   }
   add(top,high);add(top,lo);
-  for(let i=0n;i<64n;i++)add((i*2199023255551n)%(top+1n),lo+(i*i*1729n)%(high-lo+1n));
+  for(let i=0n;i<64n;i++)add(bottom+(i*2199023255551n)%(top-bottom+1n),lo+(i*i*1729n)%(high-lo+1n));
   cases+=rows.length;
   checks+='{const int64_t data[][3]={'+rows.join(',')+'};\n'+
     'for(const auto &row:data) assert('+name+'_try(row[0],row[1],&out) && out==row[2]);}\n';
   const bad=(x,y,out='&out')=>'out=37;assert(!'+name+'_try('+x+','+y+','+out+') && out==37);\n';
-  checks+=bad(-1,1)+bad(1,lo-1n)+bad(1,1,'nullptr');
+  checks+=bad(bottom-1n,1)+bad(1,lo-1n)+bad(1,1,'nullptr');
   if(top<max)checks+=bad(top+1n,1);
   if(high<max)checks+=bad(1,high+1n);
 }
@@ -113,7 +113,9 @@ for(const src of [width,leading,trailing,gray,runs,distance(5),distance(63),
 // Keep the proved positive local and the tighter bound on the zero count.
 const inferred=smart.find(trailing.replaceAll('0..'+max,'1..65535'));
 assert(inferred.changed);
-assert(fast(R.compile(inferred.source)).includes('__builtin_ctzll'));
+assert(fast(R.compile(inferred.source)).includes('__builtin_ctz(uint32_t('));
+assert(fast(R.compile(trailing)).includes('__builtin_ctzll'));
+compare(inferred.source);
 
 let rejected=0;
 function refuse(src,change=()=>{}){

@@ -53,8 +53,11 @@ const programs=[
 ];
 let checked=0,code='#include <cassert>\n',calls='int main(){int64_t out;\n';
 for(const [i,[m,n,src]] of programs.entries()){
-  const fns=engine.compile(src),f=fns[0];
-  const env=new Map(f.params.map(p=>[p.name,{id:p.name,lo:p.domain[0],hi:p.domain[1]}]));
+  const fns=engine.compile(src),f=fns[0],reference=engine.compile(src,{optimize:false});
+  // A conservative upper bound beyond uint32_t forces the plain remainder
+  // index for direct inspection. The native test uses the actual domain
+  // and checks its bucketed index against the same VM values.
+  const env=new Map(f.params.map(p=>[p.name,{id:p.name,lo:p.domain[0],hi:1n<<32n}]));
   const lines=[];
   assert(table(f,env,s=>lines.push(s),String));
   const cells=lines[0].split('{')[1].split('}')[0].split(',').map(BigInt);
@@ -62,13 +65,21 @@ for(const [i,[m,n,src]] of programs.entries()){
   const name='raptor_prod'+i;
   const kernel=fast(fns,name);
   assert(kernel.includes('recurrenceTable')&&emit(src).code.includes('recurrenceTable'));
+  if(m===100){
+    assert.equal(kernel.match(/recurrenceTable\[\] = \{([^}]+)\}/)[1].split(',').length,128);
+    assert.match(kernel,/\* 42949673u\) >> 25/);
+  }
   code+=kernel;
   for(let j=0;j<n;++j)for(let k=0;k<m;++k){
     const a=BigInt(k+m),b=BigInt(j+n);
-    const value=vm.execute(fns,[a,b]);
+    const value=vm.execute(reference,[a,b]);
     assert(value.ok);
     assert.equal(cells[k+m*j],value.value);
     calls+='assert('+name+'_try('+a+','+b+',&out) && out=='+fast.lit(value.value)+');\n';
+    // Also check the largest argument in each residue, where drift from
+    // a rounded multiplier is greatest.
+    const last=(x,m)=>x+(1000000n-x)/BigInt(m)*BigInt(m);
+    calls+='assert('+name+'_try('+last(a,m)+','+last(b,n)+',&out) && out=='+fast.lit(value.value)+');\n';
     checked++;
   }
   calls+='out=9;assert(!'+name+'_try(0,1,&out) && out==9);\n';

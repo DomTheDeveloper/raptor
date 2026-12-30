@@ -39,9 +39,11 @@ function accepts(f){
   if(!ok)assert.deepEqual(lines,[]);
   return ok;
 }
-const exponential=R.take('def f(n: int[0..200]):\n    t=1\n    for i in range(n):\n        t=t*2\n    return t');
+// Exercise this pass on source loops even when rangefold would run first.
+const original=src=>R.compile(src,{optimize:false});
+const exponential=original('def f(n: int[0..200]):\n    t=1\n    for i in range(n):\n        t=t*2\n    return t');
 assert(!accepts(exponential));
-const signal=R.take(read('signal-energy'));
+const signal=original(read('signal-energy'));
 for(const flag of [{service:true},{mode:'may'},{requires:[{}]},{externalIO:true},{risky:true},{assertions:[{}]}]){
   const f=structuredClone(signal);
   Object.assign(f.at(-1),flag);
@@ -65,7 +67,7 @@ for(const change of [
   loop=>loop.body[1].body[0].e.op='*',
   loop=>loop.body[1].body[0].e.b={k:'name',name:'total'},
   loop=>loop.body[1].e.b={k:'num',v:-1n}]){
-  const f=R.take(read('pair-distance'));change(f[0].body.at(-2));assert(!accepts(f));
+  const f=original(read('pair-distance'));change(f[0].body.at(-2));assert(!accepts(f));
 }
 for(let a=-2;a<=2;a++)for(const step of [1,2,5]){
   cases.push(`def generated(n: int[0..1000], b: int[0..1000]):
@@ -86,7 +88,7 @@ const rand=()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0;
 const cpp=['#include <cassert>','#include <iostream>'],checks=['int main(){'],rows=[];
 const samples=96;
 for(const [i,source] of cases.entries()){
-  const f=R.take(source),fn=f.at(-1),id='raptor_case'+i,code=fast(f,id);
+  const f=original(source),fn=f.at(-1),id='raptor_case'+i,code=fast(f,id);
   assert(code.includes(marker)&&!code.includes('for (;;)')&&!code.includes('goto again'),source);
   cpp.push(code);
   const args=fn.params.map((p,j)=>'x['+j+']').join(',');

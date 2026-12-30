@@ -47,12 +47,13 @@ const shifted=source(1024,`    var remain = left + 1
 let cpp='#include <cassert>\n',checks='int main(){int64_t out;\n',accepted=0,cases=0;
 function compare(src,mod,top=1000000n){
   const fns=R.compile(src),name='raptor_seq'+accepted++,kernel=fast(fns,name);
+  const reference=R.compile(src,{optimize:false});
   assert(kernel.includes('recurrenceTable'),src);
   cpp+=kernel;
   const call=(a,b,dest='&out')=>name+'_try('+fast.lit(a)+','+fast.lit(b)+','+dest+')';
   const expected=[];
   for(let n=BigInt(mod);n<2n*BigInt(mod);n++){
-    const r=vm.execute(fns,[n,7n]);
+    const r=vm.execute(reference,[n,7n]);
     assert(r.ok);
     expected.push(fast.lit(r.value));
   }
@@ -61,7 +62,7 @@ function compare(src,mod,top=1000000n){
   cases+=mod;
   {
     const n=top;
-    const expected=vm.execute(fns,[n,7n]);
+    const expected=vm.execute(reference,[n,7n]);
     assert(expected.ok);
     checks+='assert('+call(n,7n)+' && out == '+fast.lit(expected.value)+');\n';
     cases++;
@@ -83,7 +84,13 @@ const compact=source(640,`    if left == 0:
     return left % 7`);
 compare(compact,640);
 assert.equal(fast(R.compile(compact)).match(/recurrenceTable\[\] = \{([^}]+)\}/)[1].split(',').length,6400);
-assert.equal(fast(R.compile(mixed)).match(/recurrenceTable\[\] = \{([^}]+)\}/)[1].split(',').length,60);
+// The common period is 60. The bounded native index uses the high six
+// bits of a low-word product, leaving four unused buckets.
+const buckets=fast(R.compile(mixed));
+assert.match(buckets,/\* 71582789u\) >> 26/);
+assert.equal(buckets.match(/recurrenceTable\[\] = \{([^}]+)\}/)[1].split(',').length,64);
+const plain=fast(R.compile(mixed.replace('0..1000000','0..4294967296')));
+assert.equal(plain.match(/recurrenceTable\[\] = \{([^}]+)\}/)[1].split(',').length,60);
 compare(product,21);
 compare(terms,43,max);
 compare(alternating,19);
@@ -93,8 +100,8 @@ assert(emit(terms).code.includes('recurrenceTable'));
 
 // Each near miss must fall back without writing even part of a table.
 let rejected=0;
-function refuse(src,change=()=>{}){
-  const fn=R.compile(src)[0];
+function refuse(src,change=()=>{},options={}){
+  const fn=R.compile(src,options)[0];
   change(fn);
   const env=new Map(fn.params.map(p=>[p.name,{id:p.name,lo:p.domain[0],hi:p.domain[1]}]));
   assert.equal(table(fn,env,()=>assert.fail('partial table'),fast.lit),false,src);
@@ -105,7 +112,11 @@ refuse(product.replace('0..1000000','-1..1000000'));
 refuse(product.replace('n % 21','n % 1025'));
 const over=product.replace('n % 21','n % 22');
 refuse(over); // 21! exceeds int64_t
-refuse(product.replace('product *= left','product = (product * 9223372036854775807) * 0 + 2'));
+// The raw table interpreter must decline the overflowing intermediate.
+// Earlier exact algebra can eliminate it, so check that path independently.
+const canceled=product.replace('product *= left','product = (product * 9223372036854775807) * 0 + 2');
+refuse(canceled,undefined,{optimize:false});
+compare(canceled,21);
 refuse(product.replace('product *= left','product *= extra'));
 refuse(product.replace('product *= left','product *= n'));
 refuse(product.replace('product *= left','product *= extra % 51')); // 21*51 exceeds 1024 entries
