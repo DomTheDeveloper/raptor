@@ -29,6 +29,9 @@ function link(src,allow={}){
   for(const f of fns){
     const record=graph.get(f.name);
     scan([f.body,f.requires,f.assertions],record,new Set());
+    // Mutual tail calls can disappear when the frontend inlines a
+    // partner's body. Its source still determines this function's result.
+    for(const p of f.partners||[])if(graph.has(p.name))record.calls.push(p.name);
     record.calls=[...new Set(record.calls)].sort();
     for(const c of record.calls)graph.get(c).callers.push(f.name);
   }
@@ -40,9 +43,21 @@ function link(src,allow={}){
     }
     return [...set].sort();
   };
+  // Each service crosses each reverse call edge at most once, including
+  // in recursive components. Do not re-traverse every callee for each root.
+  const pending=[];
   for(const r of graph.values()){
-    r.needs=[...new Set(closure([r.name]).flatMap(n=>graph.get(n).needs))].sort();
+    r.needs=[...new Set(r.needs)];
+    for(const cap of r.needs)pending.push([r,cap]);
   }
+  for(const [r,cap] of pending)for(const name of r.callers){
+    const caller=graph.get(name);
+    if(!caller.needs.includes(cap)){
+      caller.needs.push(cap);
+      pending.push([caller,cap]);
+    }
+  }
+  for(const r of graph.values())r.needs.sort();
   for(const [n,caps] of Object.entries(allow)){
     need(graph.has(n)&&Array.isArray(caps)&&caps.every(x=>['Input','Output','Files'].includes(x)),
       'Invalid effect contract for '+n);
@@ -125,14 +140,19 @@ function explore(t,call){
   return {ok:true,verdict:'exhaustive',states:q.length,edges};
 }
 function check(t,project){
+  need(['property','step','entry'].filter(k=>Object.hasOwn(t,k)).length===1,
+       'Supply exactly one of entry, property or step');
   if(t.property)return property(t,project.call);
   if(t.step){
     for(const n of [t.step,t.invariant])need(project.graph.get(n)?.needs.length===0,'Model requires pure VM services');
     return explore(t,project.call);
   }
+  need(integer(t.expect)||(typeof t.expect==='string'&&/^[+-]?[0-9]+$/.test(t.expect)),
+       'Supply an expected integer');
+  need(t.writes===undefined||(Array.isArray(t.writes)&&t.writes.every(x=>typeof x==='string')),
+       'Expected writes must be a list of strings');
   const {value,writes}=project.call(t.entry,t.args,t.provide);
-  need(integer(t.expect)||typeof t.expect==='string','Supply an expected integer');
-  return {ok:value===BigInt(t.expect)&&(!t.writes||encode(t.writes)===encode(writes)),value,writes};
+  return {ok:value===BigInt(t.expect)&&(t.writes===undefined||encode(t.writes)===encode(writes)),value,writes};
 }
 function dependencies(t){
   return t.property?[t.property]:t.step?[t.step,t.invariant]:[t.entry];
@@ -140,7 +160,7 @@ function dependencies(t){
 function version(){
   const src=path.resolve(__dirname,'../certified/src');
   return digest([process.version,fs.readFileSync(__filename,'utf8'),
-    ...fs.readdirSync(src).filter(n=>n.endsWith('.js')).sort().map(n=>fs.readFileSync(path.join(src,n),'utf8'))]);
+    ...fs.readdirSync(src).filter(n=>/\.(js|rap)$/.test(n)).sort().map(n=>[n,fs.readFileSync(path.join(src,n),'utf8')])]);
 }
 async function suite(manifest,{jobs=1,cache,only,timeout=30000}={}){
   need(integer(jobs)&&jobs>0&&jobs<=32&&integer(timeout)&&timeout>0&&timeout<=2147483647,'Invalid workers or timeout');
@@ -152,28 +172,43 @@ async function suite(manifest,{jobs=1,cache,only,timeout=30000}={}){
   // Include the entire program for syntax beyond simple top-level definitions.
   // Always recheck the entire program, even if every test result is reusable.
   const lines=src.split('\n'),defs=[...project.graph.values()].sort((a,b)=>a.line-b.line);
-  const simple=lines.every((s,i)=>!s.trim()||/^\s|^#/.test(s)||defs.some(r=>r.line===i+1));
+  const starts=new Set(defs.map(r=>r.line));
+  const simple=lines.every((s,i)=>!s.trim()||/^\s|^#/.test(s)||starts.has(i+1));
   const sourceOf=new Map(defs.map((f,i)=>[f.name,lines.slice(f.line-1,(defs[i+1]?.line||lines.length+1)-1).join('\n').trim()]));
   const compiler=cache&&version(),results=[],queue=[];
   if(cache)fs.mkdirSync(cache,{recursive:true});
   for(const [i,t] of tests.entries()){
     const deps=project.closure(dependencies(t));
-    const key=cache&&digest([compiler,t,simple?deps.map(n=>[n,sourceOf.get(n)]):src]);
+    // A caller outside the closure may supply the evidence for a helper's
+    // inferred signature. Reuse only when its checked contract still agrees.
+    const key=cache&&digest([compiler,t,simple?deps.map(n=>{
+      const {params,returns,mode}=project.graph.get(n);
+      return [n,sourceOf.get(n),params,returns,mode];
+    }):src]);
     const file=cache&&path.resolve(cache,key+'.json');
     if(file&&fs.existsSync(file)){
-      const r=JSON.parse(fs.readFileSync(file,'utf8'));
-      if(r.ok===true&&r.key===key){results[i]={...r,reused:true};continue;}
+      try{
+        const saved=JSON.parse(fs.readFileSync(file,'utf8'));
+        const r=saved?.result;
+        if(r?.ok===true&&r.key===key&&r.name===t.name&&saved.digest===digest(r)){
+          if(t.entry)r.value=BigInt(r.value);
+          results[i]={...r,reused:true};continue;
+        }
+      }catch(e){
+        if(!(e instanceof SyntaxError)&&e.code!=='ENOENT')throw e;
+      }
     }
     queue.push({i,t,key,file});
   }
   // Structured worker lifetime. No runner survives the enclosing suite.
   const workers=new Set();
+  let cursor=0;
   async function worker(){
-    if(!queue.length)return;
+    if(cursor===queue.length)return;
     const w=new Worker(__filename,{workerData:src});
     workers.add(w);
-    while(queue.length){
-      const {i,t,key,file}=queue.shift();
+    while(cursor<queue.length){
+      const {i,t,key,file}=queue[cursor++];
       const result=await new Promise((resolve,reject)=>{
         const timer=setTimeout(()=>finish(Error('Timeout in '+t.name)),timeout);
         function finish(err,msg){
@@ -188,7 +223,7 @@ async function suite(manifest,{jobs=1,cache,only,timeout=30000}={}){
       results[i]={name:t.name,...result,key};
       if(file&&result.ok){
         const tmp=file+'.'+process.pid+'.'+i;
-        fs.writeFileSync(tmp,encode(results[i]));fs.renameSync(tmp,file);
+        fs.writeFileSync(tmp,encode({result:results[i],digest:digest(results[i])}));fs.renameSync(tmp,file);
       }
     }
   }
