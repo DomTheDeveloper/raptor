@@ -152,5 +152,13 @@ yes('stack, open, free and finite are names','def main(open: int, free: int) -> 
 {const c=R.check('def main(append: int) -> int:\n    return 1\n');ok(!c.ok&&/append is a word of the language/.test(c.message),'a word that is taken is named')}
 {const c=R.check('def main(a: int[=99], n: int[0..99]) -> int:\n    return a[n]\n');ok(!c.ok&&c.message.length<260&&/and 93 more/.test(c.message),'a long array is cut',c.message)}
 // ---- Random programs of this kind. What is accepted never fails.
-{const f=path.join(__dirname,'../../stress/fuzz/marks.js');for(const s of [1,5]){const r=cp.spawnSync('node',[f,String(s),'70','--src',SRC],{encoding:'utf8'});ok(r.status===0,'random programs',(r.stdout+r.stderr).slice(0,600));checks+=JSON.parse(r.stdout.trim().split('\n').at(-1)).accepted}}
+// Node's heap setting on the parent does not propagate to a child.
+const fuzz=path.join(__dirname,'../../stress/fuzz/marks.js');
+for(const seed of [1,5]){
+ const r=cp.spawnSync(process.execPath,['--max-old-space-size=400',fuzz,String(seed),'70','--src',SRC],{encoding:'utf8'});
+ ok(r.status===0,'random programs, seed',seed,r.signal||r.error||r.status,(r.stdout+r.stderr).slice(0,600));
+ const summary=JSON.parse(r.stdout.trim().split('\n').at(-1));
+ ok(summary.accepted>0&&summary.bad===0,'empty or failing sample',seed,r.stdout);
+ checks+=summary.accepted;
+}
 console.log('PASS '+checks+' checks of marks, loops inside an expression and unreachable statements.');

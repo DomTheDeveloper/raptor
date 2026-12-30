@@ -12,6 +12,7 @@ Follow the [setup instructions](README.md#run-it). Run commands from the root of
 | `python3 examples/tour/run.py --all` | Runs the [source code tour](examples/tour/README.md) through the public CLI and checks the expected output for each input. |
 | `./raptor test --full` | Adds the source code tour, frontend regressions, build cache and optimizer tests, plugin loading, ISA exports and the native integration suite. Allow several minutes. |
 | `python3 tests/integration.py` | Builds the supported top-level examples, reuses and replays the outputs, then tests invalid inputs, receipts and artifacts. |
+| `python3 scripts/lh-audit.py --all` | Runs the [extended language audit](docs/lh-audit.md), including native arithmetic, byte reductions, solver consistency and standalone regressions. |
 | `scripts/check-proofs.sh` | Optional Lean 4.19.0 checks for generated proofs and selected standalone models. |
 
 The graph test checks a clean refusal on CPUs without AVX-512 VBMI, BW and VL. The hardware, WebAssembly and separate prover experiments have additional prerequisites. See [hardware generation](certified/CHIP.md) and [library builds](certified/WORKSPACE.md).

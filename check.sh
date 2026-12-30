@@ -28,10 +28,14 @@ run node images/emit.js "$out"
 if [[ ${1:-} == --full ]]; then
     run python3 examples/tour/run.py --all
     for suite in vectors relations records halting keywords safety everyday recurse sums \
-                 growth accepts smart cost least tight; do
-        run node "certified/tests/$suite.js"
+                 growth accepts smart cost; do
+        run node --max-old-space-size=640 "certified/tests/$suite.js"
     done
     # Keep the largest analyses in separate, bounded Node processes.
+    for part in {0..3}; do
+        run node --max-old-space-size=448 certified/tests/least.js "$part/4"
+    done
+    run node --max-old-space-size=512 certified/tests/tight.js
     run node --max-old-space-size=768 certified/tests/theory.js
     for part in {0..7}; do
         run node --max-old-space-size=640 certified/tests/decided.js "$part/8"
@@ -46,5 +50,6 @@ if [[ ${1:-} == --full ]]; then
     run python3 certified/tests/safety-cli.py
     run python3 certified/tests/isa.py
     run python3 tests/integration.py
+    run python3 scripts/lh-audit.py
 fi
 echo 'Raptor checks passed.'
