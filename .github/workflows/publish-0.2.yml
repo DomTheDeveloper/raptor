@@ -1,0 +1,28 @@
+name: Publish Raptor 0.2
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/releases/0.2.md']
+
+permissions: {}
+
+jobs:
+  publish:
+    # Only the original transition from the pre-0.2 tree can publish.
+    if: github.repository == 'DomTheDeveloper/raptor' && github.event.before == 'be861b3cc4142d4279cdc9b76753e98d3694d6b5'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the source release at the exact pushed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/contents/docs/releases/0.2.md?ref=$GITHUB_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > notes.md
+          grep -Fxq '# Raptor 0.2' notes.md
+          gh release create v0.2 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title 'Raptor 0.2' --notes-file notes.md --latest
