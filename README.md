@@ -1,8 +1,8 @@
-# Raptor
+# Raptor 0.2
 
 Raptor is an experimental programming language and compiler for Linux x86-64. Write a calculation as a loop, inspect the work the compiler can eliminate, and run the result on live inputs.
 
-[First program](docs/guide.md) · [32 runnable examples](examples/tour/README.md) · [Language and compiler](docs/README.md) · [Proof coverage](certified/SOUNDNESS.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Release notes](docs/releases/0.2.md) · [First program](docs/guide.md) · [32 runnable examples](examples/tour/README.md) · [Language and compiler](docs/README.md) · [Proof coverage](certified/SOUNDNESS.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 ## Two loops, one formula
 
@@ -35,6 +35,7 @@ On Ubuntu 24.04 or Debian 12 and newer, install the prerequisites and clone the 
 sudo apt-get install git python3 nodejs build-essential binutils libgmp-dev
 git clone https://github.com/DomTheDeveloper/raptor.git
 cd raptor
+./raptor --version
 ```
 
 From the repository root, compile the example once and try two inputs.

@@ -264,6 +264,7 @@ def main():
 
 Run ./raptor COMMAND --help for command options.""",
     )
+    cli.add_argument("--version", action="version", version="Raptor 0.2")
     cli.add_argument("--plugin", action="append", default=[], metavar="NAME",
                      help="enable a trusted local compiler plugin for this invocation (repeatable)")
     sub = cli.add_subparsers(title="commands", dest="cmd", metavar="COMMAND", required=True)

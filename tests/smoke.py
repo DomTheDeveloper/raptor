@@ -33,6 +33,9 @@ class SmokeTests(unittest.TestCase):
             self.assertIn(error, result.stderr)
         return result.stdout.strip()
 
+    def test_version(self):
+        self.assertEqual(self.invoke("--version"), "Raptor 0.2")
+
     def test_range_sum(self):
         source = "examples/range-sums.rap"
         check = json.loads(self.invoke("check", source))
