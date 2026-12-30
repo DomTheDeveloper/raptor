@@ -1,0 +1,9 @@
+def labels(n):
+    require n >= 0
+    i = 1
+    while i <= n:
+        if i % 12 == 0:
+            print("End of carton")
+        else:
+            print(i)
+        i += 1

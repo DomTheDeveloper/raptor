@@ -1,0 +1,87 @@
+# Each function claims its time and memory. The compiler proves both for every input.
+
+# Binary search for the first number in lo .. hi whose square reaches target.
+def search(lo: int, hi: int, target: int) -> int time O(log(hi - lo)) space O(1):
+    require lo >= 0
+    var low = lo
+    var high = hi
+    while low < high:
+        let middle = (low + high) / 2
+        if middle * middle < target:
+            low = middle + 1
+        else:
+            high = middle
+    return low
+
+# The largest sum of neighbours (Kadane).
+def best_run(xs: int[1000]) -> int time O(len(xs)) space O(1):
+    var best = 0
+    var here = 0
+    for x in xs:
+        here = max(0, here + x)
+        best = max(best, here)
+    return best
+
+# Euclid. Two trips at least halve the numbers.
+def common(a: int, b: int) -> int time O(log b) space O(1):
+    require a >= 0 and b >= 0
+    var x = a
+    var y = b
+    while y > 0:
+        let rest = x % y
+        x = y
+        y = rest
+    return x
+
+def is_prime(n: int) -> bool time O(sqrt(n)) space O(1):
+    if n < 2:
+        return false
+    var i = 2
+    while i * i <= n:
+        if n % i == 0:
+            return false
+        i += 1
+    return true
+
+# A stack that is filled and emptied: the loop inside takes n trips in total, not n each time.
+def waves(n: int) -> int time O(n) space O(1):
+    var height = 0
+    var popped = 0
+    for i in range(n):
+        height += 1
+        while height > 0 and i % 5 == 0:
+            height -= 1
+            popped += 1
+    return popped
+
+# The calls and the loop of merge sort.
+def merge_steps(lo: int, hi: int) -> int time O((hi - lo) log(hi - lo)) space O(log(hi - lo)):
+    if hi - lo < 2:
+        return 0
+    let middle = lo + (hi - lo) / 2
+    let left = merge_steps(lo, middle)
+    let right = merge_steps(middle, hi)
+    var moved = 0
+    for i in range(lo, hi):
+        moved += 1
+    return left + right + moved
+
+# Three calls on halves (Karatsuba): n^log2(3).
+def three_halves(n: int, seed: int) -> int time O(n^1.585) space O(log n):
+    if n < 1:
+        return seed % 10
+    var work = 0
+    for i in range(n):
+        work += 1
+    return (three_halves(n / 2, seed) + three_halves(n / 2, seed + 1) + three_halves(n / 2, seed + 2) + work) % 1000
+
+# Large numbers have a price too: n! has about n * log(n) digits, which take about n words.
+def factorial(n: int) -> int time O(n^2) space O(n):
+    if n <= 1:
+        return 1
+    return n * factorial(n - 1)
+
+def main(n: int[0..1000]) -> int:
+    let a = search(0, n + 1, n) + common(n, 360) + waves(n)
+    let b = merge_steps(0, n) + three_halves(n % 50, 1)
+    return a + b + factorial(n % 20) if is_prime(n) else a + b

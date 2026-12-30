@@ -1,0 +1,8 @@
+def classify(x: u8):
+    if x == 9 or x == 10 or x == 13 or x == 32:
+        return 0
+    if x >= 48 and x <= 57:
+        return 1
+    if x >= 65 and x <= 90:
+        return 2
+    return 3

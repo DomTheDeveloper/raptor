@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+'use strict';
+const plugins=require('./plugins.js');
+plugins.commandLine();
+const fs=require('node:fs'),R=require('./errors.js');
+const [cmd,file,arg,fuel]=process.argv.slice(2);
+function report(res){
+ if(!res.ok){console.error(R.tag(res.code)+(res.line?' at line '+res.line:'')+' — '+res.message);process.exitCode=1}
+ else if(res.code)process.stdout.write(res.code);
+ else if(res.value!==undefined)console.log(res.value.toString());
+ else console.log(JSON.stringify(res,null,2));
+}
+function nativeBuild(src,dest){
+ if(!dest)throw Error('Supply a new output executable path.');
+ const emitted=require('./emit.js')(src);
+ if(!emitted.ok)return report(emitted);
+ const {join}=require('node:path');
+ const tmp=fs.mkdtempSync(join(require('node:os').tmpdir(),'raptor-'));
+ try{
+  const exe=join(tmp,'program'),file=join(tmp,'program.cpp');
+  fs.writeFileSync(file,emitted.code);
+  const build=require('node:child_process').spawnSync(process.env.CXX||'g++',
+   ['-std=c++17','-O3','-DNDEBUG',...(emitted.parallel?['-fopenmp']:[]),file,'-pthread','-lgmpxx','-lgmp','-o',exe],{stdio:'inherit'});
+  if(build.error)throw build.error;
+  if(build.status!==0)throw Error('Native compilation failed.');
+  fs.copyFileSync(exe,dest,fs.constants.COPYFILE_EXCL);
+  const main=R.check(src).name;
+  console.log('Built '+dest+(emitted.fast?' with checked machine arithmetic and exact fallback.':' with exact arithmetic.')+(emitted.service?' It has no halting proof. A step limit may follow its arguments.':''));
+  const C=require('./cost.js'),found=limits(src,main);
+  console.log(found?found.map(p=>(p.when==='always'?'':'When '+p.when+'\n')+C.spoken(p).join('\n')).join('\n'):LATE);
+ }finally{fs.rmSync(tmp,{recursive:true,force:true})}
+}
+// The proved limits come from a process of their own, so that a hard proof holds nothing up for long. Null: not finished.
+const LATE='The limits took longer than 10 seconds. raptor cost takes the time it needs.';
+function limits(src,name){
+ const ask="const C=require("+JSON.stringify(require('node:path').join(__dirname,'cost.js'))+"),[s,m]=JSON.parse(require('fs').readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(C.proved(s,m),(k,v)=>typeof v==='bigint'?{big_:String(v)}:v))";
+ const setup='require('+JSON.stringify(require.resolve('./plugins.js'))+').enable('+JSON.stringify(plugins.names())+');';
+ const out=require('node:child_process').spawnSync(process.execPath,['-e',setup+ask],{input:JSON.stringify([src,name]),timeout:10000,encoding:'utf8'});
+ return out.status===0?JSON.parse(out.stdout,(k,v)=>v&&v.big_!==undefined?BigInt(v.big_):v):null;
+}
+try{
+ const commands=['widths','emit-batch','inline','check','halt','safe','smart','cost','check-core','certify','prove-sound','run','run-file','build','build-proved','verify','preview-native','emit-c','static-report','asm-report'];
+ const soundUsage='prove-sound FILE [--output NAME.lean] [--args JSON] checks a Raptor soundness proof in Lean.';
+ const compareUsage='compare LEFT.rap RIGHT.rap [--output NAME.lean] checks equivalence or finds a counterexample.';
+ if(cmd==='prove-sound'||cmd==='compare'){
+  if(!file||file==='--help'||file==='-h'){
+   console.log('raptor '+(cmd==='compare'?compareUsage:soundUsage));
+   if(!file)process.exitCode=1;
+  }else{
+   const script=require('node:path').join(__dirname,cmd==='compare'?'compare.js':'soundness.js');
+   const child=require('node:child_process').spawnSync(process.execPath,[script,...plugins.flags(),...process.argv.slice(3)],{stdio:'inherit'});
+   if(child.error)throw child.error;
+   process.exitCode=child.status??1;
+  }
+ }else if(cmd==='--help'||cmd==='help'||!file||!commands.includes(cmd)){
+  console.log('raptor '+commands.join('|')+' FILE [ARGUMENT]\nwidths FILE displays a checked width plan. emit-batch FILE DEST.cpp writes a packed C++ batch entry.\nhalt FILE [ARGS] proves that the program halts, never halts or depends on its input. If it halts, the proved time and memory follow. With ARGS it answers for one input. Add --json for data.\nsafe FILE [ARGS] says for each division whether the divisor is zero, is not zero or may be zero, and the same for each index and the bounds of its array.\nsmart FILE shows the range and the space that each number needs. Add --write for the program with its ranges, or --json for data.\ncost FILE works out time and space of every function, from above and from below, and by the length of the input. Nothing has to be written for it. For a loop that nobody can decide yet it says what is known. A header can claim them: def f(n: int) -> int time O(n) space O(1):\nrun FILE ARGS [FUEL]. run-file FILE ARGS GRANTS uses a JSON map of aliases to allowed local paths.\nbuild FILE DEST [PROFILE] emits an executable plus DEST.cert.json. verify FILE DEST checks both.\nbuild-proved requires the dual-prover grammar. preview-native emits an experimental executable outside the deployment guarantee. Without a halting proof, a program can take a step limit as its last argument.\nA function starts with halt def, nohalt def, splithalt def or somehalt def ... when CONDITION to claim and prove that it halts, never halts, is decided for every input, or halts for the inputs that meet the condition. Plain def requires the same proof as halt def. Use mayhalt def to leave termination open.');
+  console.log(soundUsage);
+  console.log(compareUsage);
+  console.log('Use --plugin NAME before the command to enable a trusted compiler plugin. Repeat for multiple plugins.');
+  if(!['--help','help'].includes(cmd))process.exitCode=1;
+ }else{
+  const src=require('./bring.js')(fs.readFileSync(file,'utf8'),file);
+  if(cmd==='inline')process.stdout.write(src);
+  else if(cmd==='widths'||cmd==='emit-batch'){
+   const checked=R.check(src);
+   if(!checked.ok)report(checked);
+   else {
+    const fn=require('./engine.js').compile(src).at(-1),plan=require('./width.js').plan(fn);
+    const batch=plan&&require('./lanes.js').emit(fn,'raptor_run',{external:true});
+    if(cmd==='widths')console.log(JSON.stringify({function:fn.name,plan,batch:batch?.info||null},(_,v)=>typeof v==='bigint'?String(v):v,2));
+    else if(!batch)report({ok:false,code:'Unsupported',line:fn.line,message:'No complete packed input domain or supported lane operation. Use widths for the scalar plan.'});
+    else {
+     if(!arg)throw Error('Supply a new C++ output path.');
+     fs.writeFileSync(arg,batch.code,{flag:'wx'});
+     console.log(JSON.stringify(batch.info));
+    }
+   }
+  }
+  else if(cmd==='cost'){
+   const C=require('./cost.js'),rest=process.argv.slice(4),r=C.study(src);
+   console.log(rest.includes('--json')?JSON.stringify(r,(k,v)=>typeof v==='bigint'?String(v):v,2):C.report(r));
+  }
+  else if(cmd==='smart'){
+   const S=require('./smart.js'),r=S.find(src,{deep:true}),rest=process.argv.slice(4);
+   if(r.error)report({ok:false,...r.error});
+   else if(rest.includes('--write'))process.stdout.write(r.source);
+   else console.log(rest.includes('--json')?JSON.stringify(r.vars,(k,v)=>typeof v==='bigint'?String(v):v,2):S.report(r));
+  }
+  else if(cmd==='halt'||cmd==='safe'){
+   const H=require(cmd==='halt'?'./halt.js':'./safety.js'),rest=process.argv.slice(4),json=rest.includes('--json'),given=rest.find(x=>x!=='--json');
+   const r=given===undefined&&cmd==='safe'?H.program(src):H.decide(src,given===undefined?{}:{args:R.readArgs(given)});
+   // The proof that it ends comes with a limit for its time and its memory.
+   const late=r.ok&&cmd==='halt'&&!r.input&&r.halts.length&&!(r.proved=limits(src,r.name));if(late)delete r.proved;
+   if(!r.ok)report(r);
+   else console.log(json?JSON.stringify(r,(k,v)=>k==='cell'?undefined:typeof v==='bigint'?String(v):v,2):H.report(r)+(late?'\n\n'+LATE:''));
+  }else if(cmd==='run'||cmd==='run-file'){
+   const args=R.readArgs(arg??'[]');
+   const opts=cmd==='run-file'?{loadFile:require('./grants.js')(fuel)}:{fuel:fuel===undefined?undefined:Number(fuel)};
+   function send(text){
+    const b=Buffer.from(text+'\n');
+    let at=0;
+    while(at<b.length){
+     const n=fs.writeSync(1,b,at,b.length-at);
+     if(!n)throw Error('Output stream stopped.');
+     at+=n;
+    }
+    return true;
+   }
+   const r=R.run(src,args,{...opts,writeLine:send,writeInt:send,readByte:()=>{
+    const b=Buffer.alloc(1);return fs.readSync(0,b,0,1,null)?b[0]:-1;
+   }});
+   const c=R.check(src);
+   if(c.ok&&c.fallible){
+    const out=r.ok?{ok:true,type:c.type,value:c.type==='text'?new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(r.value):String(r.value)}:
+       {ok:false,error:r.code,message:r.message};
+    console.log(JSON.stringify(out));
+    if(!r.ok&&!c.errors.includes(r.code))process.exitCode=1;
+   }else if(!r.ok||r.value!==undefined)report(r);
+  }else if(cmd==='preview-native'){
+   console.error('Research preview. This target does not carry a physical memory certificate.');
+   nativeBuild(src,arg);
+  }else if(cmd==='build'||cmd==='build-proved'||cmd==='verify'){
+   if(!arg)throw Error('Supply an executable path.');
+   const c=require('./artifact.js').artifact(file,arg,JSON.parse(fuel||'{}'),{verify:cmd==='verify',proved:cmd==='build-proved'});
+   console.log(JSON.stringify({status:cmd==='verify'?'verified':'built',name:c.entry,proof:c.proof.kind,heapBytes:c.memory.heapBytes,stackBytesMax:c.memory.stackBytesMax,imageBytes:c.memory.imageBytes,certificate:arg+'.cert.json'},null,2));
+  }else if(cmd==='check-core')report(R.certify(src));
+  else if(cmd==='certify'){
+   const p=require('node:path'),d=fs.mkdtempSync(p.join(require('node:os').tmpdir(),'raptor-plan-'));
+   try{
+    const c=require('./artifact.js').artifact(file,p.join(d,'image'),JSON.parse(arg||'{}'));
+    console.log(JSON.stringify(c,null,2));
+   }finally{fs.rmSync(d,{recursive:true,force:true})}
+  }
+  else if(['emit-c','static-report','asm-report'].includes(cmd)){
+   const bounds=JSON.parse(arg??'{}');
+   if(!bounds||typeof bounds!=='object'||Array.isArray(bounds))throw Error('Supply bounds as a JSON object.');
+   const r=cmd==='asm-report'?require('./asm.js')(src,bounds):require('./static.js')(src,'raptor_static',{bounds});
+   if(!r.ok||cmd==='emit-c')report(r);else console.log(JSON.stringify(r.report,null,2));
+  }else{
+   const r=R.check(src);
+   // Time and space of every function, worked out without a claim. They are extra: a program is not refused for them.
+   if(r.ok)try{r.growth=require('./cost.js').growth(src)}catch(e){if(!e?.diagnostic)throw e}
+   report(r);
+  }
+ }
+}catch(e){console.error(R.tag(e.code||'Request')+(e.line?' at line '+e.line:'')+' — '+(e.message||'Invalid request'));process.exitCode=1}

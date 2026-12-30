@@ -1,0 +1,12 @@
+def scramble(x):
+    if x % 7 == 0:
+        return (x*x + 11) % 1009
+    return (5*x + 77) % 1009
+
+def walk(n, x, score):
+    if n <= 0:
+        return score
+    return walk(n-1, scramble(x), score + (x - 500))
+
+def measure(seed: int[0..1008], count: int[0..1000000000000]):
+    return walk(count, seed, 0)

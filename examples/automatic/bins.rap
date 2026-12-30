@@ -1,0 +1,8 @@
+def total(n: int[0..31]):
+    var bins: int[=32] = 0
+    for i in range(32):
+        bins[i] = (i + n) * i
+    var s = 0
+    for v in bins:
+        s += v
+    return s

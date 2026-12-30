@@ -1,0 +1,7 @@
+# ensure result == count(mask, pixel >= 128)
+def coverage(mask: text) -> int:
+    int covered = 0
+    for pixel in mask:
+        if pixel >= 128:
+            covered += 1
+    return covered

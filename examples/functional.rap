@@ -1,0 +1,14 @@
+# Keep the positive readings, calibrate, square, and total in one loop.
+pure def add_by(offset: int) -> fn:
+    return lambda x: x + offset
+
+pure def square(x):
+    return x * x
+
+pure def score(readings: int[], transform: fn):
+    return readings.iter().filter(|x| x > 0).map(transform).sum()
+
+pure def demo(readings: int[], offset: int):
+    let adjust = add_by(offset)
+    let calibrated = compose(square, adjust)
+    return score(readings, calibrated)

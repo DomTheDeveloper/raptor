@@ -1,0 +1,21 @@
+def chain(n: int[0..1000000000000], x: int[0..30]):
+    if n <= 0:
+        return x
+    return chain(n-1, (x*x + 7) % 31)
+
+def rotor(n: int[0..1000000000000], seed: int[0..30]):
+    x = seed
+    total = 0
+    for i in range(n):
+        if x < 16:
+            x = (x*x + 11) % 31
+        else:
+            x = (5*x + 17) % 31
+        total += x
+    return total
+
+def scout(n: int[0..1000000000000], seed: int[0..30]):
+    next_seed = chain(n, seed)
+    left = rotor(n, seed)
+    right = rotor(n, next_seed)
+    return left + right

@@ -1,0 +1,6 @@
+def newest(n: int) -> int:
+    list xs = []
+    if n > 0:
+        append(xs, n)
+    let last = pop(xs)
+    return last

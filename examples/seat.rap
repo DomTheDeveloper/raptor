@@ -1,0 +1,2 @@
+halt def seat(row: int[=4], i: int[1..4]) -> int:
+    return row[i - 1]

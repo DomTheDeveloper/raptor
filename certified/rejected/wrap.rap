@@ -1,0 +1,2 @@
+def tick(n: wrap int) -> int:
+    return n + 1

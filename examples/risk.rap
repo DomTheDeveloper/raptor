@@ -1,0 +1,4 @@
+halt def risk(rows: list[(int, int)]) -> int:
+    let base = [q * p for q, p in rows]
+    let fixed = [7 * q for q, p in rows]
+    return sum(base) - sum(fixed)

@@ -1,0 +1,2 @@
+def blend(a: u8, b: u8):
+    return (3 * a + b) / 4

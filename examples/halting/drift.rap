@@ -1,0 +1,5 @@
+splithalt def drift(n: int, step: int) -> int:
+    var x: int = n
+    while x > 0:
+        x += step
+    return x

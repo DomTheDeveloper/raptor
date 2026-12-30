@@ -1,0 +1,4 @@
+def offset(frame):
+    return 16 + 64*frame
+
+frame = inverse(offset)

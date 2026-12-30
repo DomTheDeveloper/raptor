@@ -1,0 +1,4 @@
+def orbit(n: int[0..1000000000000], a: int[0..30], b: int[0..30]):
+    if n <= 0:
+        return a * 31 + b
+    return orbit(n-1, b, (a*a + 3*b + 1) % 31)

@@ -1,0 +1,10 @@
+def batches(units):
+    return (units + 11) / 12
+
+def fee(cartons):
+    if cartons <= 3:
+        return 400
+    return 400 + 65 * (cartons - 3)
+
+def shipment(extra: int[0..100000]):
+    return fee(batches(48 + 36)) + 2 * extra

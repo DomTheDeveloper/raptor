@@ -1,0 +1,5 @@
+def score(x: u16):
+    var total = 0
+    for i in range(10000):
+        total += x * x + i
+    return total % 65536

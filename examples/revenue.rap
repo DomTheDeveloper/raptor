@@ -1,0 +1,5 @@
+halt def revenue(rows: list[(int, int)]) -> int:
+    let gross = [q * (p + 7) for q, p in rows]
+    let rebate = [7 * q for q, p in rows]
+    let net = [gross[i] - rebate[i] for i in range(len(rows))]
+    return sum(net)

@@ -1,0 +1,11 @@
+halt def expressions(n: int[0..100], m: int[0..12]) -> int:
+    var a = []
+    let end = n * m + 1
+    for i in range(end):
+        a.append(i)
+    for j in range(n, n + 5):
+        if j % 2 == 0:
+            a.append(j)
+        else:
+            a.append(-j)
+    return len(a)

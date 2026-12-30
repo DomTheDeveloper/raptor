@@ -1,0 +1,3 @@
+halt def low(pixel: int) -> int:
+    int channel = ((pixel % 256) + 256) % 256
+    return channel

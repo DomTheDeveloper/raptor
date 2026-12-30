@@ -1,0 +1,4 @@
+def chain(n: int[0..1000000000000], x: int[0..1008]):
+    if n <= 0:
+        return x
+    return chain(n-1, (x*x + 7) % 1009)

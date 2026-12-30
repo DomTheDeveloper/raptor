@@ -1,0 +1,4 @@
+def newline(a: u8, b: u8):
+    if a == 10:
+        return 1
+    return 0

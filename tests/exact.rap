@@ -1,0 +1,2 @@
+def exact(x: int, d: nonzero int) -> int:
+    return (x * d) / d

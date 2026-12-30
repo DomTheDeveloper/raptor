@@ -1,0 +1,10 @@
+def payroll(shifts: int[0..1000000000000], day: int[0..1000000], night: int[0..1000000]):
+    next = day
+    later = night
+    pay = 0
+    for i in range(shifts):
+        pay += next
+        tmp = next
+        next = later
+        later = tmp
+    return pay

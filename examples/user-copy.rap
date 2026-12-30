@@ -1,0 +1,9 @@
+object User:
+    name: text
+    age: int
+
+def birthdays():
+    user = User("Dominic", 33)
+    other = user
+    other.age = 34
+    return user.age + other.age

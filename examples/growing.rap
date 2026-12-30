@@ -1,0 +1,8 @@
+def growing(x):
+    a = []
+    a.append(x)
+    a.append(100)
+    b = a
+    b.append(3)
+    b[0] = 99
+    return a[0] + b[0] + b[2]

@@ -1,0 +1,3 @@
+nohalt def stream(n: int):
+    print(n)
+    return stream(n + 1)

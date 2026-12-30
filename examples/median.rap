@@ -1,0 +1,4 @@
+halt def median(a: int, b: int, c: int) -> int:
+    let lo = min(a, b)
+    let hi = max(a, b)
+    return max(lo, min(hi, c))

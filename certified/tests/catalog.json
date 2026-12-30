@@ -1,0 +1,1011 @@
+[
+ {
+  "id": "null",
+  "group": "Memory",
+  "tag": "NullPointerError",
+  "bad": "def demo(x: int) -> int:\n    ref r = null\n    return load(r)",
+  "good": "def demo(x: int) -> int:\n    cell p = x\n    ref r = p\n    return load(r) + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "A null reference has no live storage behind it.",
+  "fix": "Create an owner and bind the reference to its cell."
+ },
+ {
+  "id": "initialize",
+  "group": "Memory",
+  "tag": "UninitializedError",
+  "bad": "def demo(x: int) -> int:\n    cell p\n    return load(p) + 1",
+  "good": "def demo(x: int) -> int:\n    cell p\n    store(p, x)\n    return load(p) + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "The first read could use uninitialized storage.",
+  "fix": "Store a value before loading it."
+ },
+ {
+  "id": "escape",
+  "group": "Memory",
+  "tag": "EscapeError",
+  "bad": "def demo(x: int) -> int:\n    cell p = x\n    return p",
+  "good": "def demo(x: int) -> int:\n    cell p = x\n    return load(p) + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "Returning the handle would outlive the local slot.",
+  "fix": "Return an integer value using load."
+ },
+ {
+  "id": "race",
+  "group": "Concurrency",
+  "tag": "DataRaceError",
+  "bad": "def demo(x: int) -> int:\n    cell p = x\n    ref r = p\n    parallel:\n        store(p, x + 1)\n        store(r, 2)\n    return load(p)",
+  "good": "def demo(x: int) -> int:\n    cell p = x\n    cell q = 1\n    parallel:\n        store(p, load(p) + 1)\n        store(q, load(q) * 2)\n    return load(p)",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "Two lanes write the same allocation through different names.",
+  "fix": "Give the lanes distinct cells. The VM runs the independent stores in order. Native builds use OpenMP sections."
+ },
+ {
+  "id": "effect",
+  "group": "Concurrency",
+  "tag": "ParallelEffectError",
+  "bad": "def demo(x: int) -> int:\n    cell p = x\n    parallel:\n        print(x)\n        store(p, x)\n    return x",
+  "good": "def demo(x: int) -> int:\n    cell p = x\n    cell q = 1\n    parallel:\n        store(p, load(p) + 1)\n        store(q, load(q) * 2)\n    return load(p)",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "A parallel store group cannot print or perform host I/O.",
+  "fix": "Keep I/O outside the parallel group."
+ },
+ {
+  "id": "deadlock",
+  "group": "Concurrency",
+  "tag": "DeadlockError",
+  "bad": "def demo(x: int) -> int:\n    cell p = x\n    lock 2\n    lock 1\n    unlock 1\n    unlock 2\n    return load(p)",
+  "good": "def demo(x: int) -> int:\n    cell p = x\n    lock 1\n    lock 2\n    store(p, x + 1)\n    unlock 2\n    unlock 1\n    return load(p)",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "Acquiring a lower rank while holding a higher one breaks the global lock order.",
+  "fix": "Acquire ranks in increasing order and release in reverse. These are checked protocol declarations for local storage."
+ },
+ {
+  "id": "lock-state",
+  "group": "Concurrency",
+  "tag": "LockStateError",
+  "bad": "def demo(x: int) -> int:\n    lock 1\n    return x",
+  "good": "def demo(x: int) -> int:\n    lock 1\n    let y = x + 1\n    unlock 1\n    return y",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "Returning here would leave rank 1 held.",
+  "fix": "Balance the acquisition before returning."
+ },
+ {
+  "id": "divide",
+  "group": "Integer safety",
+  "tag": "DivideByZeroError",
+  "bad": "def ratio(a: int, b: int) -> int:\n    return a / b",
+  "good": "def ratio(a: int, b: nonzero int) -> int:\n    return a / b",
+  "args": [
+   84,
+   2
+  ],
+  "output": "42",
+  "why": "An arbitrary signed integer includes zero.",
+  "fix": "Prove the denominator is nonzero at the call site or require a nonzero integer at the boundary."
+ },
+ {
+  "id": "remainder",
+  "group": "Integer safety",
+  "tag": "DivideByZeroError",
+  "bad": "def minutes(x: int, period: int) -> int:\n    return x % period",
+  "good": "def minutes(x: int, period: int) -> int:\n    require period > 0\n    return x % period",
+  "args": [
+   102,
+   60
+  ],
+  "output": "42",
+  "why": "Remainder requires a nonzero divisor too.",
+  "fix": "Restrict the period to positive values."
+ },
+ {
+  "id": "nonzero",
+  "group": "Integer safety",
+  "tag": "NonzeroError",
+  "bad": "def inverse(n: nonzero int) -> int:\n    return 84 / n\n\ndef demo(x: int) -> int:\n    return inverse(x)",
+  "good": "def inverse(n: nonzero int) -> int:\n    return 84 / n\n\ndef demo(x: nonzero int) -> int:\n    return inverse(x)",
+  "args": [
+   2
+  ],
+  "output": "42",
+  "why": "The caller has no proof that its argument satisfies the helper contract.",
+  "fix": "Carry the nonzero fact across the function boundary."
+ },
+ {
+  "id": "month",
+  "group": "Integer safety",
+  "tag": "OutOfBoundsError",
+  "bad": "def days(xs: int[=12], m: int) -> int:\n    require m >= 1\n    require m <= 12\n    return xs[m]",
+  "good": "def days(xs: int[=12], m: int) -> int:\n    require m >= 1\n    require m <= 12\n    return xs[m - 1]",
+  "args": [
+   [
+    31,
+    28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31
+   ],
+   12
+  ],
+  "output": "31",
+  "why": "December has month number 12 but the final index is 11.",
+  "fix": "Subtract one after checking the month at the boundary."
+ },
+ {
+  "id": "amount",
+  "group": "Integer safety",
+  "tag": "RangeError",
+  "bad": "def discount(price: int, pct: int) -> int:\n    require pct >= 0\n    require pct <= 100\n    return price * (100 - pct) / 100\n\ndef order() -> int:\n    return discount(500, 110)",
+  "good": "def discount(price: int, pct: int) -> int:\n    require pct >= 0\n    require pct <= 100\n    return price * (100 - pct) / 100\n\ndef order() -> int:\n    return discount(500, 10)",
+  "args": [],
+  "output": "450",
+  "why": "The caller specified a 110 percent discount.",
+  "fix": "Call with an allowed percentage. This program uses integer cents."
+ },
+ {
+  "id": "clock",
+  "group": "Integer safety",
+  "tag": "NoModulusError",
+  "bad": "def tick(n: int) -> int:\n    wrap int t = n + 1\n    return t",
+  "good": "def tick(n: int) -> int:\n    int t = ((n + 1) % 60 + 60) % 60\n    return t",
+  "args": [
+   59
+  ],
+  "output": "0",
+  "why": "An arbitrary-precision integer has no implicit wrap point.",
+  "fix": "State the 60-second cycle. The second remainder handles negative values."
+ },
+ {
+  "id": "countdown",
+  "group": "Logic",
+  "tag": "UnboundedError",
+  "bad": "halt def steps(n: int) -> int:\n    require n >= 0\n    if n == 0:\n        return 0\n    return 1 + steps(n - 2)",
+  "good": "halt def steps(n: int) -> int:\n    require n >= 0\n    if n <= 1:\n        return n\n    return 1 + steps(n - 2)",
+  "args": [
+   5
+  ],
+  "output": "3",
+  "why": "A step of two can skip zero.",
+  "fix": "Finish when zero or one step remains."
+ },
+ {
+  "id": "spin",
+  "group": "Logic",
+  "tag": "UnboundedError",
+  "bad": "halt def count(n: int) -> int:\n    int i = 0\n    while i < n:\n        i -= 1\n    return i",
+  "good": "halt def count(n: int) -> int:\n    int i = 0\n    while i < n:\n        i += 1\n    return i",
+  "args": [
+   7
+  ],
+  "output": "7",
+  "why": "For positive n the counter moves away from its goal.",
+  "fix": "Increase the counter. An intentionally endless function starts with nohalt def."
+ },
+ {
+  "id": "return",
+  "group": "Logic",
+  "tag": "MissingReturnError",
+  "bad": "def fare(age: int) -> int:\n    require age >= 0\n    if age < 12:\n        return 5\n    if age > 12:\n        return 9",
+  "good": "def fare(age: int) -> int:\n    require age >= 0\n    if age < 12:\n        return 5\n    return 9",
+  "args": [
+   12
+  ],
+  "output": "9",
+  "why": "The first two prices both skip the twelfth birthday.",
+  "fix": "Charge the regular fare on every remaining path."
+ },
+ {
+  "id": "vans",
+  "group": "Logic",
+  "tag": "CounterexampleError",
+  "bad": "def vans(n: int) -> int:\n    require n >= 0\n    ensure result * 8 >= n\n    ensure result * 8 < n + 8\n    return n / 8",
+  "good": "def vans(n: int) -> int:\n    require n >= 0\n    ensure result * 8 >= n\n    ensure result * 8 < n + 8\n    return (n + 7) / 8",
+  "args": [
+   9
+  ],
+  "output": "2",
+  "why": "One passenger would have no seat.",
+  "fix": "Round up to enough vans and prove that the result never includes an entire empty van."
+ },
+ {
+  "id": "proof",
+  "group": "Logic",
+  "tag": "UnprovedError",
+  "bad": "def square(n: int) -> int:\n    ensure result >= 0\n    return n * n * n * n - 2 * n * n * n + n * n",
+  "good": "def square(n: int) -> int:\n    ensure result >= 0\n    return max(0, n * n * n * n - 2 * n * n * n + n * n)",
+  "args": [
+   -7
+  ],
+  "output": "3136",
+  "why": "A valid identity can exceed the proof engine.",
+  "fix": "Use a supported form."
+ },
+ {
+  "id": "impossible",
+  "group": "Logic",
+  "tag": "ContractError",
+  "bad": "def select(x: int) -> int:\n    require x > 0\n    require x < 0\n    return x",
+  "good": "def select(x: int) -> int:\n    require x > 0\n    require x < 100\n    return x",
+  "args": [
+   42
+  ],
+  "output": "42",
+  "why": "The proposed domain is empty.",
+  "fix": "Make the two constraints consistent."
+ },
+ {
+  "id": "post",
+  "group": "Logic",
+  "tag": "PostconditionError",
+  "bad": "def copy(x: int) -> int:\n    ensure x == x\n    return x",
+  "good": "def copy(x: int) -> int:\n    ensure result == x\n    return x",
+  "args": [
+   42
+  ],
+  "output": "42",
+  "why": "The promise ignores the return value.",
+  "fix": "Specify the relationship between result and x."
+ },
+ {
+  "id": "parse",
+  "group": "Input and output",
+  "tag": "NumberFormatError",
+  "bad": "def show(raw: text):\n    print(parse_int(raw))",
+  "good": "def show(raw: text):\n    match parse_int(raw):\n        ok(n):\n            print(n)\n        err(NumberFormatError):\n            print(\"Enter a whole number.\")",
+  "args": [
+   "abc"
+  ],
+  "output": "Enter a whole number.",
+  "why": "The next input could be malformed.",
+  "fix": "Handle the format error explicitly."
+ },
+ {
+  "id": "unhandled",
+  "group": "Input and output",
+  "tag": "UnhandledError",
+  "bad": "def show(raw: text):\n    match parse_int(raw):\n        ok(n):\n            print(n)",
+  "good": "def show(raw: text):\n    match parse_int(raw):\n        ok(n):\n            print(n)\n        err(NumberFormatError):\n            print(\"Enter a whole number.\")",
+  "args": [
+   "xyz"
+  ],
+  "output": "Enter a whole number.",
+  "why": "Valid numbers are covered but malformed text has no branch.",
+  "fix": "Add the missing error arm."
+ },
+ {
+  "id": "domain-empty",
+  "group": "Input and output",
+  "tag": "EmptyError",
+  "bad": "def get(n: int) -> Result[int]:\n    if n == 0:\n        return error(EmptyError)\n    return n\n\ndef show(x: int):\n    print(get(x))",
+  "good": "def get(n: int) -> Result[int]:\n    if n == 0:\n        return error(EmptyError)\n    return n\n\ndef show(x: int):\n    match get(x):\n        ok(n):\n            print(n)\n        err(EmptyError):\n            print(\"No samples yet.\")",
+  "args": [
+   0
+  ],
+  "output": "No samples yet.",
+  "why": "No sample was recorded.",
+  "fix": "Handle this application-defined error instead of supplying a substitute number."
+ },
+ {
+  "id": "domain-capacity",
+  "group": "Input and output",
+  "tag": "CapacityError",
+  "bad": "def get(n: int) -> Result[int]:\n    if n > 10:\n        return error(CapacityError)\n    return n\n\ndef show(x: int):\n    print(get(x))",
+  "good": "def get(n: int) -> Result[int]:\n    if n > 10:\n        return error(CapacityError)\n    return n\n\ndef show(x: int):\n    match get(x):\n        ok(n):\n            print(n)\n        err(CapacityError):\n            print(\"Use a smaller batch.\")",
+  "args": [
+   11
+  ],
+  "output": "Use a smaller batch.",
+  "why": "The requested batch exceeds the remaining capacity.",
+  "fix": "Handle this application-defined error instead of supplying a substitute number."
+ },
+ {
+  "id": "domain-notfound",
+  "group": "Input and output",
+  "tag": "NotFoundError",
+  "bad": "def get(n: int) -> Result[int]:\n    if n != 42:\n        return error(NotFoundError)\n    return n\n\ndef show(x: int):\n    print(get(x))",
+  "good": "def get(n: int) -> Result[int]:\n    if n != 42:\n        return error(NotFoundError)\n    return n\n\ndef show(x: int):\n    match get(x):\n        ok(n):\n            print(n)\n        err(NotFoundError):\n            print(\"Choose an existing item.\")",
+  "args": [
+   9
+  ],
+  "output": "Choose an existing item.",
+  "why": "The requested item could not be found.",
+  "fix": "Handle this application-defined error instead of supplying a substitute number."
+ },
+ {
+  "id": "domain-invalid",
+  "group": "Input and output",
+  "tag": "InvalidError",
+  "bad": "def get(n: int) -> Result[int]:\n    if n < 0:\n        return error(InvalidError)\n    return n\n\ndef show(x: int):\n    print(get(x))",
+  "good": "def get(n: int) -> Result[int]:\n    if n < 0:\n        return error(InvalidError)\n    return n\n\ndef show(x: int):\n    match get(x):\n        ok(n):\n            print(n)\n        err(InvalidError):\n            print(\"Please revise the input.\")",
+  "args": [
+   -2
+  ],
+  "output": "Please revise the input.",
+  "why": "A value failed application validation.",
+  "fix": "Handle this application-defined error instead of supplying a substitute number."
+ },
+ {
+  "id": "stream-read",
+  "group": "Input and output",
+  "tag": "ReadError",
+  "bad": "def demo():\n    match read_byte():\n        ok(b):\n            print(b)\n        err(EndOfFileError):\n            print(\"End of stream.\")",
+  "good": "def demo():\n    match read_byte():\n        ok(b):\n            print(b)\n        err(EndOfFileError):\n            print(\"End of stream.\")\n        err(ReadError):\n            print(\"Choose an input stream.\")",
+  "args": [],
+  "output": "Choose an input stream.",
+  "why": "A stream can fail before the next byte arrives. The browser supplies no byte reader.",
+  "fix": "Handle a read failure separately from end of stream. The CLI reads standard input."
+ },
+ {
+  "id": "stream-write",
+  "group": "Input and output",
+  "tag": "WriteError",
+  "bad": "def demo(n: int):\n    match write_int(n):\n        ok(sent):\n            print(\"Sent.\")",
+  "good": "def demo(n: int):\n    match write_int(n):\n        ok(sent):\n            print(\"Sent.\")\n        err(WriteError):\n            print(\"Save for later.\")",
+  "args": [
+   42
+  ],
+  "output": "Save for later.",
+  "why": "The host may refuse an output sink. The browser provides a display and no write_int sink.",
+  "fix": "Handle a refused write explicitly. Production retry and persistence policies remain the application’s choice."
+ },
+ {
+  "id": "io-file-not-found",
+  "tag": "FileNotFoundError",
+  "bad": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(PermissionDeniedError):\n            print(\"Request read access.\")\n        err(IOError):\n            print(\"The read failed. Retry later.\")\n        err(TimeoutError):\n            print(\"The read timed out. Retry later.\")\n        err(FileTooLargeError):\n            print(\"Choose a file of at most 4096 bytes.\")\n        err(EmptyFileError):\n            print(\"Supply a file containing an integer.\")\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")",
+  "good": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(FileNotFoundError):\n            print(\"Choose an available file.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "orders"
+  ],
+  "output": "Choose an available file.",
+  "why": "The host has no file under this name.",
+  "fix": "Handle FileNotFoundError explicitly. The final branch covers all remaining errors.",
+  "group": "Files"
+ },
+ {
+  "id": "io-permission-denied",
+  "tag": "PermissionDeniedError",
+  "bad": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(FileNotFoundError):\n            print(\"Choose an available file.\")\n        err(IOError):\n            print(\"The read failed. Retry later.\")\n        err(TimeoutError):\n            print(\"The read timed out. Retry later.\")\n        err(FileTooLargeError):\n            print(\"Choose a file of at most 4096 bytes.\")\n        err(EmptyFileError):\n            print(\"Supply a file containing an integer.\")\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")",
+  "good": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(PermissionDeniedError):\n            print(\"Request read access.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "orders"
+  ],
+  "output": "Request read access.",
+  "why": "A file may exist even when the reader lacks permission.",
+  "fix": "Handle PermissionDeniedError explicitly. The final branch covers all remaining errors.",
+  "files": {
+   "orders": {
+    "error": "EACCES"
+   }
+  },
+  "group": "Files"
+ },
+ {
+  "id": "io-io",
+  "tag": "IOError",
+  "bad": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(FileNotFoundError):\n            print(\"Choose an available file.\")\n        err(PermissionDeniedError):\n            print(\"Request read access.\")\n        err(TimeoutError):\n            print(\"The read timed out. Retry later.\")\n        err(FileTooLargeError):\n            print(\"Choose a file of at most 4096 bytes.\")\n        err(EmptyFileError):\n            print(\"Supply a file containing an integer.\")\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")",
+  "good": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(IOError):\n            print(\"The read failed. Retry later.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "orders"
+  ],
+  "output": "The read failed. Retry later.",
+  "why": "The storage device can fail during a granted read.",
+  "fix": "Handle IOError explicitly. The final branch covers all remaining errors.",
+  "files": {
+   "orders": {
+    "error": "EIO"
+   }
+  },
+  "group": "Files"
+ },
+ {
+  "id": "io-timeout",
+  "tag": "TimeoutError",
+  "bad": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(FileNotFoundError):\n            print(\"Choose an available file.\")\n        err(PermissionDeniedError):\n            print(\"Request read access.\")\n        err(IOError):\n            print(\"The read failed. Retry later.\")\n        err(FileTooLargeError):\n            print(\"Choose a file of at most 4096 bytes.\")\n        err(EmptyFileError):\n            print(\"Supply a file containing an integer.\")\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")",
+  "good": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(TimeoutError):\n            print(\"The read timed out. Retry later.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "orders"
+  ],
+  "output": "The read timed out. Retry later.",
+  "why": "The host reported a read timeout.",
+  "fix": "Handle TimeoutError explicitly. The final branch covers all remaining errors.",
+  "files": {
+   "orders": {
+    "error": "ETIMEDOUT"
+   }
+  },
+  "group": "Files"
+ },
+ {
+  "id": "io-file-too-large",
+  "tag": "FileTooLargeError",
+  "bad": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(FileNotFoundError):\n            print(\"Choose an available file.\")\n        err(PermissionDeniedError):\n            print(\"Request read access.\")\n        err(IOError):\n            print(\"The read failed. Retry later.\")\n        err(TimeoutError):\n            print(\"The read timed out. Retry later.\")\n        err(EmptyFileError):\n            print(\"Supply a file containing an integer.\")\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")",
+  "good": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(FileTooLargeError):\n            print(\"Choose a file of at most 4096 bytes.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "orders"
+  ],
+  "output": "Choose a file of at most 4096 bytes.",
+  "why": "The host reported a file larger than the 4096-byte input budget.",
+  "fix": "Handle FileTooLargeError explicitly. The final branch covers all remaining errors.",
+  "files": {
+   "orders": {
+    "error": "EFBIG"
+   }
+  },
+  "group": "Files"
+ },
+ {
+  "id": "io-empty-file",
+  "tag": "EmptyFileError",
+  "bad": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(FileNotFoundError):\n            print(\"Choose an available file.\")\n        err(PermissionDeniedError):\n            print(\"Request read access.\")\n        err(IOError):\n            print(\"The read failed. Retry later.\")\n        err(TimeoutError):\n            print(\"The read timed out. Retry later.\")\n        err(FileTooLargeError):\n            print(\"Choose a file of at most 4096 bytes.\")\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")",
+  "good": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(EmptyFileError):\n            print(\"Supply a file containing an integer.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "orders"
+  ],
+  "output": "Supply a file containing an integer.",
+  "why": "An empty file gives no measurement. Zero would be a different value.",
+  "fix": "Handle EmptyFileError explicitly. The final branch covers all remaining errors.",
+  "files": {
+   "orders": ""
+  },
+  "group": "Files"
+ },
+ {
+  "id": "io-encoding",
+  "tag": "EncodingError",
+  "bad": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(FileNotFoundError):\n            print(\"Choose an available file.\")\n        err(PermissionDeniedError):\n            print(\"Request read access.\")\n        err(IOError):\n            print(\"The read failed. Retry later.\")\n        err(TimeoutError):\n            print(\"The read timed out. Retry later.\")\n        err(FileTooLargeError):\n            print(\"Choose a file of at most 4096 bytes.\")\n        err(EmptyFileError):\n            print(\"Supply a file containing an integer.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")",
+  "good": "def main(name: text):\n    match read_int_file(name):\n        ok(n):\n            print(n)\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "orders"
+  ],
+  "output": "Save the file as valid UTF-8.",
+  "why": "A lone continuation byte is invalid UTF-8.",
+  "fix": "Handle EncodingError explicitly. The final branch covers all remaining errors.",
+  "files": {
+   "orders": [
+    128
+   ]
+  },
+  "group": "Files"
+ },
+ {
+  "id": "io-number-format",
+  "tag": "NumberFormatError",
+  "bad": "def main(s: text):\n    match float_to_int(s):\n        ok(n):\n            print(n)\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NaNError):\n            print(\"Supply an ordinary number.\")\n        err(InfinityError):\n            print(\"Supply a finite number.\")\n        err(FloatOverflowError):\n            print(\"Reduce the magnitude before converting.\")\n        err(FloatUnderflowError):\n            print(\"Use a larger unit scale for tiny values.\")\n        err(InexactIntegerError):\n            print(\"Use exact integer input for large counts.\")",
+  "good": "def main(s: text):\n    match float_to_int(s):\n        ok(n):\n            print(n)\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "1e+"
+  ],
+  "output": "Enter a signed decimal number.",
+  "why": "The exponent has no digits.",
+  "fix": "Handle NumberFormatError explicitly. The final branch covers all remaining errors.",
+  "group": "Binary64"
+ },
+ {
+  "id": "io-invalid-record",
+  "tag": "InvalidRecordError",
+  "bad": "def main(name: text, i: int):\n    match read_int_record(name, i):\n        ok(n):\n            print(n)\n        err(FileNotFoundError):\n            print(\"Choose an available file.\")\n        err(PermissionDeniedError):\n            print(\"Request read access.\")\n        err(IOError):\n            print(\"The read failed. Retry later.\")\n        err(TimeoutError):\n            print(\"The read timed out. Retry later.\")\n        err(FileTooLargeError):\n            print(\"Choose a file of at most 4096 bytes.\")\n        err(EmptyFileError):\n            print(\"Supply a file containing an integer.\")\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")\n        err(EndOfFileError):\n            print(\"There are no more records.\")\n        err(TruncatedRecordError):\n            print(\"Wait for the complete record.\")",
+  "good": "def main(name: text, i: int):\n    match read_int_record(name, i):\n        ok(n):\n            print(n)\n        err(InvalidRecordError):\n            print(\"Choose a nonnegative record index.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "orders",
+   -1
+  ],
+  "output": "Choose a nonnegative record index.",
+  "why": "A negative record index is outside the file format.",
+  "fix": "Handle InvalidRecordError explicitly. The final branch covers all remaining errors.",
+  "files": {
+   "orders": "42\n"
+  },
+  "group": "Files"
+ },
+ {
+  "id": "io-end-of-file",
+  "tag": "EndOfFileError",
+  "bad": "def main(name: text, i: int):\n    match read_int_record(name, i):\n        ok(n):\n            print(n)\n        err(FileNotFoundError):\n            print(\"Choose an available file.\")\n        err(PermissionDeniedError):\n            print(\"Request read access.\")\n        err(IOError):\n            print(\"The read failed. Retry later.\")\n        err(TimeoutError):\n            print(\"The read timed out. Retry later.\")\n        err(FileTooLargeError):\n            print(\"Choose a file of at most 4096 bytes.\")\n        err(EmptyFileError):\n            print(\"Supply a file containing an integer.\")\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")\n        err(InvalidRecordError):\n            print(\"Choose a nonnegative record index.\")\n        err(TruncatedRecordError):\n            print(\"Wait for the complete record.\")",
+  "good": "def main(name: text, i: int):\n    match read_int_record(name, i):\n        ok(n):\n            print(n)\n        err(EndOfFileError):\n            print(\"There are no more records.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "orders",
+   1
+  ],
+  "output": "There are no more records.",
+  "why": "One record exists, at index zero. Index one is past the last record.",
+  "fix": "Handle EndOfFileError explicitly. The final branch covers all remaining errors.",
+  "files": {
+   "orders": "42\n"
+  },
+  "group": "Files"
+ },
+ {
+  "id": "io-truncated-record",
+  "tag": "TruncatedRecordError",
+  "bad": "def main(name: text, i: int):\n    match read_int_record(name, i):\n        ok(n):\n            print(n)\n        err(FileNotFoundError):\n            print(\"Choose an available file.\")\n        err(PermissionDeniedError):\n            print(\"Request read access.\")\n        err(IOError):\n            print(\"The read failed. Retry later.\")\n        err(TimeoutError):\n            print(\"The read timed out. Retry later.\")\n        err(FileTooLargeError):\n            print(\"Choose a file of at most 4096 bytes.\")\n        err(EmptyFileError):\n            print(\"Supply a file containing an integer.\")\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")\n        err(InvalidRecordError):\n            print(\"Choose a nonnegative record index.\")\n        err(EndOfFileError):\n            print(\"There are no more records.\")",
+  "good": "def main(name: text, i: int):\n    match read_int_record(name, i):\n        ok(n):\n            print(n)\n        err(TruncatedRecordError):\n            print(\"Wait for the complete record.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "orders",
+   1
+  ],
+  "output": "Wait for the complete record.",
+  "why": "The last record is missing its required newline. A writer may still be appending digits.",
+  "fix": "Handle TruncatedRecordError explicitly. The final branch covers all remaining errors.",
+  "files": {
+   "orders": "42\n5"
+  },
+  "group": "Files"
+ },
+ {
+  "id": "io-na-n",
+  "tag": "NaNError",
+  "bad": "def main(s: text):\n    match float_to_int(s):\n        ok(n):\n            print(n)\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")\n        err(InfinityError):\n            print(\"Supply a finite number.\")\n        err(FloatOverflowError):\n            print(\"Reduce the magnitude before converting.\")\n        err(FloatUnderflowError):\n            print(\"Use a larger unit scale for tiny values.\")\n        err(InexactIntegerError):\n            print(\"Use exact integer input for large counts.\")",
+  "good": "def main(s: text):\n    match float_to_int(s):\n        ok(n):\n            print(n)\n        err(NaNError):\n            print(\"Supply an ordinary number.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "NaN"
+  ],
+  "output": "Supply an ordinary number.",
+  "why": "NaN cannot represent a count.",
+  "fix": "Handle NaNError explicitly. The final branch covers all remaining errors.",
+  "group": "Binary64"
+ },
+ {
+  "id": "io-infinity",
+  "tag": "InfinityError",
+  "bad": "def main(s: text):\n    match float_to_int(s):\n        ok(n):\n            print(n)\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")\n        err(NaNError):\n            print(\"Supply an ordinary number.\")\n        err(FloatOverflowError):\n            print(\"Reduce the magnitude before converting.\")\n        err(FloatUnderflowError):\n            print(\"Use a larger unit scale for tiny values.\")\n        err(InexactIntegerError):\n            print(\"Use exact integer input for large counts.\")",
+  "good": "def main(s: text):\n    match float_to_int(s):\n        ok(n):\n            print(n)\n        err(InfinityError):\n            print(\"Supply a finite number.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "-Infinity"
+  ],
+  "output": "Supply a finite number.",
+  "why": "Infinity cannot become a finite integer.",
+  "fix": "Handle InfinityError explicitly. The final branch covers all remaining errors.",
+  "group": "Binary64"
+ },
+ {
+  "id": "io-float-overflow",
+  "tag": "FloatOverflowError",
+  "bad": "def main(a: text, b: text):\n    match quotient_to_int(a, b):\n        ok(n):\n            print(n)\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")\n        err(NaNError):\n            print(\"Supply an ordinary number.\")\n        err(InfinityError):\n            print(\"Supply a finite number.\")\n        err(FloatUnderflowError):\n            print(\"Use a larger unit scale for tiny values.\")\n        err(InexactIntegerError):\n            print(\"Use exact integer input for large counts.\")\n        err(DivideByZeroError):\n            print(\"Supply a nonzero divisor.\")",
+  "good": "def main(a: text, b: text):\n    match quotient_to_int(a, b):\n        ok(n):\n            print(n)\n        err(FloatOverflowError):\n            print(\"Reduce the magnitude before converting.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "1e300",
+   "1e-100"
+  ],
+  "output": "Reduce the magnitude before converting.",
+  "why": "Both inputs fit binary64. Their quotient is too large.",
+  "fix": "Handle FloatOverflowError explicitly. The final branch covers all remaining errors.",
+  "group": "Binary64"
+ },
+ {
+  "id": "io-float-underflow",
+  "tag": "FloatUnderflowError",
+  "bad": "def main(a: text, b: text):\n    match quotient_to_int(a, b):\n        ok(n):\n            print(n)\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")\n        err(NaNError):\n            print(\"Supply an ordinary number.\")\n        err(InfinityError):\n            print(\"Supply a finite number.\")\n        err(FloatOverflowError):\n            print(\"Reduce the magnitude before converting.\")\n        err(InexactIntegerError):\n            print(\"Use exact integer input for large counts.\")\n        err(DivideByZeroError):\n            print(\"Supply a nonzero divisor.\")",
+  "good": "def main(a: text, b: text):\n    match quotient_to_int(a, b):\n        ok(n):\n            print(n)\n        err(FloatUnderflowError):\n            print(\"Use a larger unit scale for tiny values.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "1e-300",
+   "1e100"
+  ],
+  "output": "Use a larger unit scale for tiny values.",
+  "why": "Both operands fit binary64. The positive quotient rounds to zero.",
+  "fix": "Handle FloatUnderflowError explicitly. The final branch covers all remaining errors.",
+  "group": "Binary64"
+ },
+ {
+  "id": "io-inexact-integer",
+  "tag": "InexactIntegerError",
+  "bad": "def main(s: text):\n    match float_to_int(s):\n        ok(n):\n            print(n)\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")\n        err(NaNError):\n            print(\"Supply an ordinary number.\")\n        err(InfinityError):\n            print(\"Supply a finite number.\")\n        err(FloatOverflowError):\n            print(\"Reduce the magnitude before converting.\")\n        err(FloatUnderflowError):\n            print(\"Use a larger unit scale for tiny values.\")",
+  "good": "def main(s: text):\n    match float_to_int(s):\n        ok(n):\n            print(n)\n        err(InexactIntegerError):\n            print(\"Use exact integer input for large counts.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "9007199254740993"
+  ],
+  "output": "Use exact integer input for large counts.",
+  "why": "Binary64 cannot represent all integers of this magnitude exactly.",
+  "fix": "Handle InexactIntegerError explicitly. The final branch covers all remaining errors.",
+  "group": "Binary64"
+ },
+ {
+  "id": "io-negative-root",
+  "tag": "NegativeRootError",
+  "bad": "def main(s: text):\n    match sqrt_to_int(s):\n        ok(n):\n            print(n)\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")\n        err(NaNError):\n            print(\"Supply an ordinary number.\")\n        err(InfinityError):\n            print(\"Supply a finite number.\")\n        err(FloatOverflowError):\n            print(\"Reduce the magnitude before converting.\")\n        err(FloatUnderflowError):\n            print(\"Use a larger unit scale for tiny values.\")\n        err(InexactIntegerError):\n            print(\"Use exact integer input for large counts.\")",
+  "good": "def main(s: text):\n    match sqrt_to_int(s):\n        ok(n):\n            print(n)\n        err(NegativeRootError):\n            print(\"Supply a nonnegative radicand.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "-9"
+  ],
+  "output": "Supply a nonnegative radicand.",
+  "why": "A negative radicand has no real square root.",
+  "fix": "Handle NegativeRootError explicitly. The final branch covers all remaining errors.",
+  "group": "Binary64"
+ },
+ {
+  "id": "io-divide-by-zero",
+  "tag": "DivideByZeroError",
+  "bad": "def main(a: text, b: text):\n    match quotient_to_int(a, b):\n        ok(n):\n            print(n)\n        err(EncodingError):\n            print(\"Save the file as valid UTF-8.\")\n        err(NumberFormatError):\n            print(\"Enter a signed decimal number.\")\n        err(NaNError):\n            print(\"Supply an ordinary number.\")\n        err(InfinityError):\n            print(\"Supply a finite number.\")\n        err(FloatOverflowError):\n            print(\"Reduce the magnitude before converting.\")\n        err(FloatUnderflowError):\n            print(\"Use a larger unit scale for tiny values.\")\n        err(InexactIntegerError):\n            print(\"Use exact integer input for large counts.\")",
+  "good": "def main(a: text, b: text):\n    match quotient_to_int(a, b):\n        ok(n):\n            print(n)\n        err(DivideByZeroError):\n            print(\"Supply a nonzero divisor.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   "42",
+   "-0.0"
+  ],
+  "output": "Supply a nonzero divisor.",
+  "why": "Signed negative zero is still a zero divisor.",
+  "fix": "Handle DivideByZeroError explicitly. The final branch covers all remaining errors.",
+  "group": "Binary64"
+ },
+ {
+  "id": "io-negative-size",
+  "tag": "NegativeSizeError",
+  "bad": "def main(size: int, cap: int):\n    match checked_size(size, cap):\n        ok(n):\n            print(n)\n        err(SizeLimitError):\n            print(\"Choose a size within capacity.\")",
+  "good": "def main(size: int, cap: int):\n    match checked_size(size, cap):\n        ok(n):\n            print(n)\n        err(NegativeSizeError):\n            print(\"Sizes cannot be negative.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   -1,
+   10
+  ],
+  "output": "Sizes cannot be negative.",
+  "why": "A negative count cannot describe an allocation.",
+  "fix": "Handle NegativeSizeError explicitly. The final branch covers all remaining errors.",
+  "group": "Integer safety"
+ },
+ {
+  "id": "io-size-limit",
+  "tag": "SizeLimitError",
+  "bad": "def main(size: int, cap: int):\n    match checked_size(size, cap):\n        ok(n):\n            print(n)\n        err(NegativeSizeError):\n            print(\"Sizes cannot be negative.\")",
+  "good": "def main(size: int, cap: int):\n    match checked_size(size, cap):\n        ok(n):\n            print(n)\n        err(SizeLimitError):\n            print(\"Choose a size within capacity.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   11,
+   10
+  ],
+  "output": "Choose a size within capacity.",
+  "why": "The request exceeds the available capacity.",
+  "fix": "Handle SizeLimitError explicitly. The final branch covers all remaining errors.",
+  "group": "Integer safety"
+ },
+ {
+  "id": "io-negative-shift",
+  "tag": "NegativeShiftError",
+  "bad": "def main(x: int, places: int):\n    match shift_left(x, places):\n        ok(n):\n            print(n)\n        err(ShiftLimitError):\n            print(\"Split the operation within its resource budget.\")",
+  "good": "def main(x: int, places: int):\n    match shift_left(x, places):\n        ok(n):\n            print(n)\n        err(NegativeShiftError):\n            print(\"Use a nonnegative shift count.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   9,
+   -2
+  ],
+  "output": "Use a nonnegative shift count.",
+  "why": "A negative left-shift count would silently reverse direction on some hosts.",
+  "fix": "Handle NegativeShiftError explicitly. The final branch covers all remaining errors.",
+  "group": "Integer safety"
+ },
+ {
+  "id": "io-shift-limit",
+  "tag": "ShiftLimitError",
+  "bad": "def main(x: int, places: int):\n    match shift_left(x, places):\n        ok(n):\n            print(n)\n        err(NegativeShiftError):\n            print(\"Use a nonnegative shift count.\")",
+  "good": "def main(x: int, places: int):\n    match shift_left(x, places):\n        ok(n):\n            print(n)\n        err(ShiftLimitError):\n            print(\"Split the operation within its resource budget.\")\n        err(_):\n            print(\"Check the other input conditions.\")",
+  "args": [
+   1,
+   65537
+  ],
+  "output": "Split the operation within its resource budget.",
+  "why": "A single shift may request at most 65536 places in this profile.",
+  "fix": "Handle ShiftLimitError explicitly. The final branch covers all remaining errors.",
+  "group": "Integer safety"
+ },
+ {
+  "id": "syntax",
+  "group": "Source checks",
+  "tag": "SyntaxError",
+  "bad": "def demo(x: int) -> int\n    return x + 1",
+  "good": "def demo(x: int) -> int:\n    return x + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "The function header is incomplete.",
+  "fix": "End it with a colon."
+ },
+ {
+  "id": "name",
+  "group": "Source checks",
+  "tag": "NameError",
+  "bad": "def demo(x: int) -> int:\n    return y + 1",
+  "good": "def demo(x: int) -> int:\n    return x + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "The name y is undefined.",
+  "fix": "Use the declared argument."
+ },
+ {
+  "id": "arity",
+  "group": "Source checks",
+  "tag": "ArityError",
+  "bad": "def demo(x: int) -> int:\n    return max(x)",
+  "good": "def demo(x: int) -> int:\n    return max(x, 42)",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "The function max needs two arguments.",
+  "fix": "Provide both arguments."
+ },
+ {
+  "id": "type",
+  "group": "Source checks",
+  "tag": "TypeMismatchError",
+  "bad": "def demo(x: int) -> int:\n    return x > 0",
+  "good": "def demo(x: int) -> int:\n    return x + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "The comparison produces a Boolean.",
+  "fix": "Return an integer expression."
+ },
+ {
+  "id": "duplicate",
+  "group": "Source checks",
+  "tag": "DuplicateError",
+  "bad": "def demo(x: int) -> int:\n    int x = 4\n    return x + 1",
+  "good": "def demo(x: int) -> int:\n    return x + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "x is already the parameter.",
+  "fix": "Remove the duplicate declaration."
+ },
+ {
+  "id": "immutable",
+  "group": "Source checks",
+  "tag": "ImmutableError",
+  "bad": "def demo(x: int) -> int:\n    let y = x\n    y += 1\n    return y",
+  "good": "def demo(x: int) -> int:\n    int y = x\n    y += 1\n    return y",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "let gives a read-only binding.",
+  "fix": "Use int for a mutable local."
+ },
+ {
+  "id": "unknown",
+  "group": "Source checks",
+  "tag": "UnknownError",
+  "bad": "def demo(x: int) -> int:\n    return error(WhateverError)",
+  "good": "def demo(x: int) -> int:\n    return x + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "The error name is unrecognized.",
+  "fix": "Use one of the defined tags when returning a fallible result or provide a valid calculation."
+ },
+ {
+  "id": "unsafe",
+  "group": "Source checks",
+  "tag": "UnsafeError",
+  "bad": "def demo(x: int) -> int:\n    unsafe\n    return x + 1",
+  "good": "def demo(x: int) -> int:\n    return x + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "The safe subset has no raw assembly blocks.",
+  "fix": "Express the calculation in checked source."
+ },
+ {
+  "id": "unreachable",
+  "group": "Source checks",
+  "tag": "UnreachableError",
+  "bad": "def demo(x: int) -> int:\n    return x + 1\n    return x",
+  "good": "def demo(x: int) -> int:\n    return x + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "The first return exits the function.",
+  "fix": "Remove the unreachable statement."
+ },
+ {
+  "id": "budget",
+  "group": "Source checks",
+  "tag": "BudgetError",
+  "bad": "def demo(x: int) -> int:\n    for i in range(100001):\n        print(i)\n    return x + 1",
+  "good": "def demo(x: int) -> int:\n    return x + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "This literal loop exceeds the compile-time structural budget.",
+  "fix": "Remove unnecessary iterations or use a supported loop and prove it terminates."
+ },
+ {
+  "id": "forever",
+  "group": "Source checks",
+  "tag": "NotForeverError",
+  "bad": "nohalt def demo(x: int) -> int:\n    return x + 1",
+  "good": "halt def demo(x: int) -> int:\n    return x + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "This function returns for every input, so the claim nohalt is false.",
+  "fix": "Use halt def, or a plain def to make no claim."
+ },
+ {
+  "id": "dependent",
+  "group": "Source checks",
+  "tag": "NotDependentError",
+  "bad": "splithalt def demo(x: int) -> int:\n    return x + 1",
+  "good": "splithalt def demo(x: int) -> int:\n    var n: int = x\n    while n != 0:\n        n -= 1\n    return n + 42",
+  "args": [
+   3
+  ],
+  "output": "42",
+  "why": "Every input halts, so nothing depends on the input.",
+  "fix": "Use halt def. The repaired program halts only from 0 up."
+ },
+
+ {
+  "id": "unproved",
+  "group": "Source checks",
+  "tag": "UnboundedError",
+  "bad": "def step(x: int) -> int:\n    var n: int = x\n    while n != 0:\n        n -= 1\n    return n\n\nhalt def demo(x: int) -> int:\n    return step(x) + 42",
+  "good": "def step(x: int) -> int:\n    var n: int = x\n    while n > 0:\n        n -= 1\n    return n\n\nhalt def demo(x: int) -> int:\n    return step(x) + 42",
+  "args": [
+   3
+  ],
+  "output": "42",
+  "why": "A function can claim to halt only if every function it calls is proved to halt.",
+  "fix": "Stop at every number up to zero."
+ },
+ {
+  "id": "policy",
+  "group": "Source checks",
+  "tag": "PolicyError",
+  "bad": "service loop\nhalt def demo(x: int) -> int:\n    return x + 1",
+  "good": "def demo(x: int) -> int:\n    return x + 1",
+  "args": [
+   41
+  ],
+  "output": "42",
+  "why": "A legacy service directive and a halting keyword conflict.",
+  "fix": "Use one policy. This calculation only needs ordinary def."
+ },
+ {
+  "id": "list-pop",
+  "group": "Lists",
+  "bad": "def demo(n: int) -> int:\n    list xs = []\n    pop(xs)\n    return n",
+  "good": "def demo(n: int) -> int:\n    list xs = [n]\n    let last = pop(xs)\n    return last",
+  "args": [
+   41
+  ],
+  "tag": "EmptyError",
+  "output": "41",
+  "why": "This list starts empty.",
+  "fix": "Insert the element before taking it."
+ },
+ {
+  "id": "list-end",
+  "group": "Lists",
+  "bad": "def demo(n: int) -> int:\n    list xs = [n]\n    return xs[1]",
+  "good": "def demo(n: int) -> int:\n    list xs = [n]\n    return xs[len(xs) - 1]",
+  "args": [
+   41
+  ],
+  "tag": "OutOfBoundsError",
+  "output": "41",
+  "why": "The length is one.",
+  "fix": "The final index is one less than the length."
+ },
+ {
+  "id": "list-after-clear",
+  "group": "Lists",
+  "bad": "def demo(n: int) -> int:\n    list xs = [n]\n    clear(xs)\n    return xs[0]",
+  "good": "def demo(n: int) -> int:\n    list xs = [n]\n    snapshot old = xs\n    clear(xs)\n    return old[0]",
+  "args": [
+   41
+  ],
+  "tag": "OutOfBoundsError",
+  "output": "41",
+  "why": "Clearing a list invalidates every index.",
+  "fix": "Retain a snapshot before clearing the list."
+ },
+ {
+  "id": "list-branch",
+  "group": "Lists",
+  "bad": "def demo(n: int) -> int:\n    list xs = [n]\n    if n > 0:\n        append(xs, n)\n    return xs[1]",
+  "good": "def demo(n: int) -> int:\n    list xs = [n]\n    if n > 0:\n        append(xs, n)\n    return xs[len(xs)-1]",
+  "args": [
+   41
+  ],
+  "tag": "OutOfBoundsError",
+  "output": "41",
+  "why": "Only one branch adds a second item.",
+  "fix": "Use the last index valid for either length."
+ },
+ {
+  "id": "list-replace",
+  "group": "Lists",
+  "bad": "def demo(n: int) -> int:\n    list xs = [n]\n    replace(xs, 10, n)\n    return n",
+  "good": "def demo(n: int) -> int:\n    list xs = [n]\n    replace(xs, 0, n+1)\n    return xs[0]",
+  "args": [
+   41
+  ],
+  "tag": "OutOfBoundsError",
+  "output": "42",
+  "why": "Replacement must refer to an existing slot.",
+  "fix": "Update the live element."
+ },
+ {
+  "id": "list-frozen",
+  "group": "Lists",
+  "bad": "def demo(n: int) -> int:\n    list xs = [n]\n    snapshot old = xs\n    replace(old, 0, 2)\n    return old[0]",
+  "good": "def demo(n: int) -> int:\n    list xs = [n]\n    snapshot old = xs\n    replace(xs, 0, 2)\n    return old[0]",
+  "args": [
+   41
+  ],
+  "tag": "ImmutableError",
+  "output": "41",
+  "why": "Snapshots are immutable.",
+  "fix": "Write the current list and read the snapshot."
+ },
+ {
+  "id": "list-iter",
+  "group": "Lists",
+  "bad": "def demo(n: int) -> int:\n    list xs = [n]\n    for item in xs:\n        append(xs, item)\n    return len(xs)",
+  "good": "def demo(n: int) -> int:\n    list xs = [n]\n    snapshot old = xs\n    for item in old:\n        append(xs, item)\n    return len(xs)",
+  "args": [
+   41
+  ],
+  "tag": "ImmutableError",
+  "output": "2",
+  "why": "Growing the traversed collection can prevent termination.",
+  "fix": "Traverse a snapshot."
+ },
+ {
+  "id": "list-capacity",
+  "group": "Lists",
+  "bad": "def demo(n: int) -> int:\n    list xs: int[1024] = []\n    for i in range(1025):\n        append(xs, i)\n    return len(xs)",
+  "good": "def demo(n: int) -> int:\n    int count = 0\n    for i in range(1025):\n        count += 1\n    return count",
+  "args": [
+   41
+  ],
+  "tag": "CapacityError",
+  "output": "1025",
+  "why": "This list explicitly allows at most 1024 elements.",
+  "fix": "Only the count is observed. Compute it directly."
+ },
+ {
+  "id": "list-escape",
+  "group": "Lists",
+  "bad": "def demo(n: int) -> int:\n    list xs = [n]\n    return xs",
+  "good": "def demo(n: int) -> int:\n    list xs = [n]\n    return xs[0]",
+  "args": [
+   41
+  ],
+  "tag": "EscapeError",
+  "output": "41",
+  "why": "Local list storage cannot be returned as an integer.",
+  "fix": "Return the requested scalar."
+ }
+]

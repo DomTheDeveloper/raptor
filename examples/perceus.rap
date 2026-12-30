@@ -1,0 +1,8 @@
+halt def two_versions(x: int) -> int:
+    var a: int[=100000] = x
+    var b = a
+    if x < 0:
+        b[0] = 7
+        return a[0] + b[0]
+    b[0] = a[0] + 1
+    return b[0]

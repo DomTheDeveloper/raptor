@@ -1,0 +1,43 @@
+// Accept a job on start && ready. Reset cancels a job synchronously.
+// done pulses once. result and error hold until the next start or reset.
+module raptor_chip(
+    input wire clk, reset, start,
+    output wire ready,
+    input wire [63:0] arg0, arg1,
+    output reg [63:0] result,
+    output reg done, error
+);
+    reg running;
+    reg [63:0] saved0, saved1;
+    wire stopped;
+    wire [2:0] fault;
+    wire [63:0] answer;
+    assign ready = !reset && !running;
+
+    raptor_chip_cpu cpu(
+        .clk(clk), .reset(reset || !running),
+        .arg0(saved0), .arg1(saved1),
+        .debug_reg(5'd$rd), .debug_data(answer),
+        .pc(), .stopped(stopped), .fault(fault)
+    );
+
+    always @(posedge clk) begin
+        done <= 0;
+        if (reset) begin
+            running <= 0;
+            error <= 0;
+            result <= 0;
+        end else if (start && ready) begin
+            saved0 <= arg0;
+            saved1 <= arg1;
+            running <= 1;
+            error <= 0;
+            result <= 0;
+        end else if (running && stopped) begin
+            running <= 0;
+            done <= 1;
+            error <= |fault;
+            result <= (|fault) ? 64'd0 : answer;
+        end
+    end
+endmodule

@@ -1,0 +1,33 @@
+const third: num = 1 / 3
+const diagonal: num = sqrt(2)
+
+def brighten(pixel: int{0..255}) -> Result[int{0..255}]:
+    return pixel + 10
+
+def clock(hour: int{1..12}) -> wrap int{1..12}:
+    return hour + 1
+
+def demo():
+    assert exact(0.1 + 0.2 == 0.3)
+    assert exact(third * 3 == 1)
+    print("exact square of sqrt(2)")
+    print(exact(diagonal * diagonal))
+
+    pixel = 250
+    print("unlim, 250 + 10")
+    print(unlim int{0..255}(pixel + 10))
+    print("wrap, 250 + 10")
+    print(wrap int{0..255}(pixel + 10))
+    print("clamp, 250 + 10")
+    print(clamp int{0..255}(pixel + 10))
+    print("fit, 250 + 5")
+    print(fit int{0..255}(pixel + 5))
+    print("checked result, 250 + 10")
+    match brighten(pixel):
+        ok(value):
+            print(value)
+        err(Overflow):
+            print("OverflowError")
+
+    print("hour after 12")
+    return clock(12)

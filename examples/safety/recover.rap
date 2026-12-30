@@ -1,0 +1,11 @@
+def divide(a, b):
+    if b == 0:
+        return error(DivideByZero)
+    return a / b
+
+def ratio_or(a, b, fallback):
+    match divide(a, b):
+        ok(value):
+            return value
+        err(DivideByZero):
+            return fallback

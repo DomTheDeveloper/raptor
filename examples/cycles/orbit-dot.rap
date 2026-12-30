@@ -1,0 +1,2 @@
+def dot(a: u8, b: i8):
+    return a*b

@@ -1,0 +1,5 @@
+def boxes(items: int) -> int:
+    require items >= 0
+    ensure result * 12 >= items
+    ensure result * 12 < items + 12
+    return items / 12

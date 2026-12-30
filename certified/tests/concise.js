@@ -1,0 +1,66 @@
+'use strict';
+// Short forms go through the same checker and code generator as expanded ones.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const R=require('../src/errors'),emit=require('../src/emit'),H=require('../src/halt');
+const example=n=>fs.readFileSync(path.join(__dirname,'../../examples',n+'.rap'),'utf8');
+const source=s=>s.trim().replaceAll(';','\n')+'\n';
+let checks=0;
+function good(s,args,want){
+ s=source(s);
+ const c=R.check(s);
+ assert.equal(c.ok,true,c.message);
+ assert.equal(c.mode,'halt');
+ const r=R.run(s,args);assert.equal(r.ok,true,r.message);assert.equal(r.value,want);
+ const e=emit(s);assert.equal(e.ok,true,e.message);assert.ok(!e.service);
+ checks++;
+}
+function bad(s,code){
+ s=source(s);const c=R.check(s);
+ assert.equal(c.code,code+'Error',s+String(c.message));assert.ok(c.line>0);
+ assert.equal(emit(s).ok,false,s);checks++;
+}
+const factorial=example('factorial');
+good(factorial,[0],1n);
+good(factorial,[10],3628800n);
+assert.equal(R.run(factorial,[-1]).code,'InvalidError');
+assert.equal(R.check(factorial).claimed,null);
+assert.equal(R.check('halt '+factorial).claimed,'halt');
+assert.equal(H.decide(factorial).declared,'halt');
+assert.equal(R.certify(factorial).ok,true);
+bad(factorial.replace('    require n >= 0\n',''),'Unbounded');
+good(example('growing'),[8],110n);
+good(example('user-copy'),[],67n);
+good(example('divide'),[84,2],42n);
+good(example('boxes'),[13],2n);
+good('def main():;    print("Hello, world!")',[],undefined);
+good('def square(n):;    return n*n;def main(a):;    return square(a)+1',[9],82n);
+good('def total(xs):;    result_sum = 0;    for x in xs:;        result_sum += x*x;    return result_sum',[[1,2,3]],14n);
+good('def squares(xs):;    return sum(x*x for x in xs)',[[1,2,3]],14n);
+good('def push(xs,x):;    xs.append(x);def main():;    a = [];    push(a,42);    return a[0]',[],42n);
+good('def pair(n):;    return [n,n+1];def main():;    xs = pair(4);    return len(xs)',[],2n);
+good('def count(xs):;    return len(xs);def main(s: text):;    return count(s)',['abc'],3n);
+good('def even(n):;    return n % 2 == 0;def main(n):;    return 10 if even(n) else 20',[7],20n);
+good('def choose(flag):;    return 1 if flag else 2',[0],2n);
+good('def fib(n):;    require n >= 0;    a, b = 0, 1;    for i in range(n):;        a, b = b, a+b;    return a',[10],55n);
+good('def main():;    x: u8 = 2;    if x > 0:;        x = x + 1;    return x',[],3n);
+good('object P:;    x: int;def make(n):;    return P(n);def get(p):;    return p.x;def main():;    return get(make(8))',[],8n);
+bad('object A:;    x: int;object B:;    x: int;def get(p):;    return p.x','TypeMismatch');
+bad('def f(x):;    return x;def main():;    return f(3) + f([4])','TypeMismatch');
+bad('def main(n):;    if n > 0:;        return n','MissingReturn');
+bad('def main(n):;    if n > 0:;        return n;    return','TypeMismatch');
+bad('def main(n):;    if n > 0:;        x = 2;    return x','Name');
+bad('def main():;    x += 1;    return x','Name');
+bad('def main():;    x = x + 1;    return x','Name');
+bad('def main():;    let x = 1;    x = 2;    return x','Immutable');
+bad('def main(a,b):;    return a/b','DivideByZero');
+bad('def main(xs):;    return xs[0]','OutOfBounds');
+bad('def main(n):;    x: u8 = n;    return x','Range');
+const spin=source('def spin():;    while true:;        pass');
+bad(spin,'Unbounded');
+assert.equal(R.check(spin,{prove:false}).code,'UnboundedError');
+assert.equal(R.check('mayhalt '+spin).mode,'mayhalt');
+assert.equal(R.check('service loop\n'+spin).mode,'mayhalt');
+assert.equal(R.check('nohalt '+spin).mode,'nohalt');
+assert.equal(R.run('mayhalt '+spin,[],{fuel:20}).code,'FuelExhaustedError');
+bad('mayhalt def down(n):;    if n == 0:;        return 0;    return down(n-1);def main():;    return down(5)','Unbounded');
+console.log('PASS '+checks+' concise programs and refusals, plus explicit termination and service checks.');

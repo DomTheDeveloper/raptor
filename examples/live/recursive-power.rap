@@ -1,0 +1,4 @@
+def power(n: int[0..3000000]):
+    if n <= 0:
+        return 0
+    return power(n-1) + n*n

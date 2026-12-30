@@ -1,0 +1,7 @@
+def mirror(n: int[0..1000000000000], start: int[0..1000], step: int[0..1000]):
+    x = start
+    i = 0
+    while i < n:
+        x = step - x
+        i += 1
+    return x

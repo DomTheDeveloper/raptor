@@ -1,0 +1,7 @@
+def sample(start: int[0..1000000], stop: int[0..1000000]):
+    t = start
+    energy = 0
+    while t < stop:
+        energy += t*t
+        t += 3
+    return energy

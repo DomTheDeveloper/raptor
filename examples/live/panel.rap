@@ -1,0 +1,6 @@
+def panel(rows: int[0..50000], cols: int[0..50000]):
+    total = 0
+    for i in range(rows):
+        for j in range(cols):
+            total += (i-j)*(i-j)
+    return total

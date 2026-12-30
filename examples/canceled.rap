@@ -1,0 +1,4 @@
+halt def canceled(rows: list[(int, int)]) -> int:
+    let full = [q * (p + 1) for q, p in rows]
+    let charge = [p * q + q for q, p in rows]
+    return sum(full) - sum(charge)

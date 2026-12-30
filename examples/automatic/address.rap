@@ -1,0 +1,3 @@
+def address(a:u32,b:u32):
+    t = a * a + b * b + 2*a*b
+    return t-(a+b)*(a+b) + a + 4*b + 17

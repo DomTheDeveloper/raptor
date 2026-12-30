@@ -1,0 +1,9 @@
+# The requirement keeps count from being zero, and every caller has to prove it.
+def mean(total: int, count: int) -> int:
+    require count != 0
+    return total / count
+
+def pick(sales: int[7], day: int, shops: int) -> int:
+    if day < 0 or day >= len(sales) or shops == 1:
+        return 0
+    return mean(sales[day], shops - 1)

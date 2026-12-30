@@ -1,0 +1,7 @@
+def inspect(i: int) -> int:
+    require i >= 0
+    require i < 4
+    list xs = [10, 20, 30, 40]
+    snapshot old = xs
+    replace(xs, i, old[i] * 2)
+    return xs[i] + old[i]

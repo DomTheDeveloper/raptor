@@ -1,0 +1,23 @@
+# One opacity bit, then three five-bit channels.
+type Channel = UInt(5)
+
+object RGB:
+    red: Channel
+    green: Channel
+    blue: Channel
+
+object Pixel:
+    opaque: Bit
+    color: RGB
+
+type PixelWord = Packed(Pixel)
+
+def encode(pixel: Pixel) -> PixelWord:
+    return packed(pixel)
+
+def decode(word: PixelWord) -> Pixel:
+    return from_bits(Pixel, word)
+
+def demo(opaque: Bit, red: Channel, green: Channel, blue: Channel) -> PixelWord:
+    pixel = Pixel(opaque, RGB(red, green, blue))
+    return encode(pixel)

@@ -1,0 +1,9 @@
+def trajectory(ticks: int[0..4000], speed: int[0..100], accel: int[0..4]):
+    position = 0
+    velocity = speed
+    total = 0
+    for i in range(ticks):
+        position += velocity
+        velocity += accel
+        total += position * position
+    return total

@@ -1,0 +1,9 @@
+from rust import u64
+
+# Every product and sum wraps around at 64 bits, as in a Rust release build.
+halt def main(rounds: int[0..1000000000], seed: u64) -> u64:
+    var h = seed
+    for i in range(rounds):
+        h = h * 6364136223846793005 + 1442695040888963407 + i
+        h += h >> 29
+    return h

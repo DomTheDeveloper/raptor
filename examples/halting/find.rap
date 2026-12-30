@@ -1,0 +1,7 @@
+splithalt def find(seed: int[0..15], goal: int[0..15]) -> int:
+    var x: int = seed
+    var n: int = 0
+    while x != goal:
+        x = (x * 5 + 2) % 16
+        n += 1
+    return n

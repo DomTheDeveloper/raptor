@@ -1,0 +1,5 @@
+def recurrence(sample: i16):
+    var a = sample
+    for i in range(40):
+        a = 2*a + sample
+    return a

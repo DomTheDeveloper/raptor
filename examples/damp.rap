@@ -1,0 +1,2 @@
+halt def damp(a: int, x: int) -> int:
+    return a / (x * x + 1)

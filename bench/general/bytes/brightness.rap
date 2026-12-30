@@ -1,0 +1,6 @@
+# ensure result == sum(mask)
+def brightness(mask: text) -> int:
+    int total = 0
+    for pixel in mask:
+        total += pixel
+    return total

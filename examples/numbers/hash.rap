@@ -1,0 +1,9 @@
+from rust import u32
+from "hash.rs" import START, FACTOR
+
+# The djb2 hash of some bytes. The numbers and their types come from hash.rs.
+halt def main(bytes: int[1000]) -> u32:
+    var h = START
+    for b in bytes:
+        h = h * FACTOR + (b & 255)
+    return h

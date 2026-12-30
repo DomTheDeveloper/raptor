@@ -1,0 +1,12 @@
+halt def tariff(units: int, width: int, base: int, step: int) -> int:
+    require units >= 0
+    require width > 0
+    require base >= 0
+    require step >= 0
+    ensure result == sum(base + step * (i / width) for i in range(units))
+    int cost = 0
+    int i = 0
+    while i < units:
+        cost += base + step * (i / width)
+        i += 1
+    return cost

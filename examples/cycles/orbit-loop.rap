@@ -1,0 +1,10 @@
+def measure(count: int[0..1000000000000], seed: int[0..1008]):
+    x = seed
+    score = 0
+    for tick in range(count):
+        score += x - 500
+        if x % 7 == 0:
+            x = (x*x + 11) % 1009
+        else:
+            x = (5*x + 77) % 1009
+    return score

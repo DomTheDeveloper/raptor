@@ -1,0 +1,12 @@
+def cycle(ticks: int[0..1000000000000], a: int[0..1000000], b: int[0..1000000], c: int[0..1000000]):
+    x = a
+    y = b
+    z = c
+    total = 0
+    for i in range(ticks):
+        total += x
+        temp = x
+        x = y
+        y = z
+        z = temp
+    return total

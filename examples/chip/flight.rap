@@ -1,0 +1,21 @@
+def chain(n: int[0..1000000000000], x: int[0..1008]):
+    if n <= 0:
+        return x
+    return chain(n-1, (x*x + 7) % 1009)
+
+def rotor(n: int[0..1000000000000], seed: int[0..1008]):
+    x = seed
+    total = 0
+    for i in range(n):
+        if x < 512:
+            x = (x*x + 11) % 1009
+        else:
+            x = (5*x + 77) % 1009
+        total += x
+    return total
+
+def flight(n: int[0..1000000000000], seed: int[0..1008]):
+    next_seed = chain(n, seed)
+    left = rotor(n, seed)
+    right = rotor(n, next_seed)
+    return left + right

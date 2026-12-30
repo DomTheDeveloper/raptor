@@ -1,0 +1,2 @@
+halt def distance(x: text, y: text) -> Result[int]:
+    return finite_int(sqrt(real(x) * real(x) + real(y) * real(y)))

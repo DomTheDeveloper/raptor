@@ -1,0 +1,4 @@
+halt def final_value(xs: int[]) -> int:
+    var a = xs
+    a.append(42)
+    return a[-1]

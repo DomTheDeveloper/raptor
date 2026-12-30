@@ -1,0 +1,14 @@
+def weekend_shifts(days: int[0..1000000000000], team: int[0..10]):
+    weekday = 0
+    on_call = 0
+    shifts = 0
+    credit = 0
+    for day in range(days):
+        credit = 0
+        if on_call == team:
+            if weekday >= 5:
+                credit = 1
+        shifts += credit
+        weekday = (weekday + 1) % 7
+        on_call = (on_call + 1) % 11
+    return shifts

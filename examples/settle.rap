@@ -1,0 +1,9 @@
+halt def settle(amount: int) -> int:
+    cell balance = 0
+    parallel:
+        lock 1:
+            lock 2:
+                store(balance, load(balance) + amount)
+        lock 1:
+            store(balance, load(balance) + 2)
+    return load(balance)

@@ -1,0 +1,6 @@
+halt def page_size(path: text) -> int:
+    match read_int_file(path):
+        ok(value):
+            return value
+        err(_):
+            return 25

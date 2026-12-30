@@ -1,0 +1,4 @@
+splithalt def countdown(n: int) -> int:
+    if n == 0:
+        return n
+    return countdown(n - 1)

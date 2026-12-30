@@ -1,0 +1,3 @@
+halt def flat(rows: list[(int, int)]) -> int:
+    let charge = [q * p + 15 - p * q for q, p in rows]
+    return sum(charge)

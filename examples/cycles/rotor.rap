@@ -1,0 +1,10 @@
+def rotor(n: int[0..1000000000000], seed: int[0..1008]):
+    x = seed
+    total = 0
+    for i in range(n):
+        if x < 512:
+            x = (x*x + 11) % 1009
+        else:
+            x = (5*x + 77) % 1009
+        total += x
+    return total

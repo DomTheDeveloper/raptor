@@ -1,0 +1,8 @@
+halt def adjust(x: int) -> int:
+    require x >= -1000
+    require x <= 1000
+    cell a = x
+    ref first = a
+    cell b = load(first) + 1
+    cell c = load(b) * 3
+    return load(c)

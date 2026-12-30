@@ -1,0 +1,11 @@
+def subtotal(lines: list[int]) -> int:
+    if len(lines) == 0:
+        return 0
+    if len(lines) == 1:
+        return lines[0]
+    let mid = len(lines) / 2
+    return subtotal(lines[:mid]) + subtotal(lines[mid:])
+
+def invoice(rows: list[(int, int)]) -> int:
+    let charges = [quantity * cents for quantity, cents in rows]
+    return subtotal(charges)

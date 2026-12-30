@@ -1,0 +1,6 @@
+def pair_distance(n: int[0..100000]):
+    total = 0
+    for i in range(n):
+        for j in range(i):
+            total += (i-j)*(i-j)
+    return total

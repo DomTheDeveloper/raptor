@@ -1,0 +1,10 @@
+{
+  "sources": ["read.rap", "client.rap", "properties.rap", "airlock.rap"],
+  "allow": {"page_budget": ["Files"], "fits": [], "transition": [], "interlocked": []},
+  "tests": [
+    {"name":"configured", "entry":"page_budget", "args":["page.txt"], "provide":{"Files":{"page.txt":"50"}}, "expect":100},
+    {"name":"timeout", "entry":"page_budget", "args":["page.txt"], "provide":{"Files":{"page.txt":{"error":"ETIMEDOUT"}}}, "expect":50},
+    {"name":"round up", "property":"fits", "ranges":[[0,10000]], "seed":42, "cases":1000},
+    {"name":"airlock", "initial":0, "actions":[0,1,2], "step":"transition", "invariant":"interlocked", "limit":3}
+  ]
+}

@@ -1,0 +1,5 @@
+def multiply(a,b):
+    return a*b
+
+def products(x: int[1..16], y: int[1..16]):
+    print(multiply(x,y))

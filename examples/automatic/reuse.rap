@@ -1,0 +1,12 @@
+halt def main(x: int[0..127]) -> int:
+    var a: int[=384] = x
+    a[x] = 2*x
+    let p = a[x]+a[127-x]
+    var b: int[=192] = x + 7
+    b[x] = p+1
+    var t = 0
+    for y in b:
+        t += y
+    var c: int[=320] = t
+    c[x] = x
+    return c[240] + c[x]

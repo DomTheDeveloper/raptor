@@ -1,0 +1,4 @@
+def breed(n: int[0..1000000000000]):
+    if n <= 1:
+        return n
+    return (breed(n-1) + breed(n-2)) % 113

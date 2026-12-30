@@ -1,0 +1,4 @@
+def go(n,x,d):
+    if n <= 0:
+        return x
+    return go(n-1,x+d,d+3)

@@ -1,0 +1,10 @@
+def advance(x, boost):
+    return (x*x + boost) % 997
+
+def meter(n: int[0..1000000000000], start: int[0..996], boost: int[1..996]):
+    x = start
+    balance = 17
+    for t in range(n):
+        balance += x - 500
+        x = advance(x, boost)
+    return balance

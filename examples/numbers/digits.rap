@@ -1,0 +1,9 @@
+def digits(n: int[0..999999]) -> int:
+    var left = n
+    var sum = 0
+    var steps = 0
+    while left > 0:
+        sum += left % 10
+        left = left / 10
+        steps += 1
+    return sum

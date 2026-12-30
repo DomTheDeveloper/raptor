@@ -1,0 +1,53 @@
+{
+  "ok": true,
+  "certificate": {
+    "schema": "raptor.image.v1",
+    "name": "blur",
+    "export": "raptor_blur",
+    "input": [
+      600,
+      512
+    ],
+    "output": [
+      474,
+      386
+    ],
+    "window": [
+      127,
+      127
+    ],
+    "offset": 8064,
+    "divisor": 16129,
+    "bounds": {
+      "columnMax": 32385,
+      "sumMax": 4112895,
+      "numeratorMax": 4120959,
+      "pixelMax": 255
+    },
+    "strategy": "rolling",
+    "columnBytes": 2,
+    "scratchBytes": 1024,
+    "sourceReads": 549376,
+    "obligations": [
+      "Output loops cover the declared matrix once in row-major order.",
+      "The largest input coordinate is (599, 511).",
+      "Every byte is in 0..255 and the rounded numerator fits u32.",
+      "The positive divisor equals the area and the quotient fits u8.",
+      "Every departing row or column is present before subtraction.",
+      "Every entering row or column restores a full window."
+    ],
+    "schedule": {
+      "kind": "prefix",
+      "target": "AVX512F+BW",
+      "fallback": "scalar",
+      "lanes": 16,
+      "div": {
+        "kind": "ceiling-f32",
+        "multiplier": 8521233,
+        "shift": 37,
+        "scale": 137438953472,
+        "ulpDenominator": 65536
+      }
+    }
+  }
+}

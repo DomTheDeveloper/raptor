@@ -1,0 +1,12 @@
+def different(a: u8, b: u8):
+    var x = a
+    var y = b
+    var s = 0
+    var i = 8
+    while i > 0:
+        if x % 2 != y % 2:
+            s += 1
+        x = x / 2
+        y = y / 2
+        i -= 1
+    return s

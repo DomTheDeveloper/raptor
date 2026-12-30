@@ -1,0 +1,2 @@
+halt def page_budget(path: text) -> int:
+    return 2 * page_size(path)

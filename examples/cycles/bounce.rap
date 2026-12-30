@@ -1,0 +1,10 @@
+def bounce(frames: int[0..1000000000000], edge: int[0..59]):
+    x = 60
+    velocity = 1
+    for frame in range(frames):
+        x = (x + velocity + 64) % 64
+        if x == edge:
+            velocity = 0 - 1
+        elif x == 60:
+            velocity = 1
+    return 2 * x + (velocity + 1) / 2

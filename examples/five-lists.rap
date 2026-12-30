@@ -1,0 +1,17 @@
+halt def lengths(n: int[0..100]) -> int:
+    var a = []
+    for i in range(n + 1):
+        a.append(i)
+    var b = []
+    for j in range(2*n + 1):
+        b.append(j)
+    var c = []
+    for k in range(3*n + 1):
+        c.append(k)
+    var d = []
+    for u in range(4*n + 1):
+        d.append(u)
+    var e = []
+    for v in range(5*n + 1):
+        e.append(v)
+    return len(a) + len(b) + len(c) + len(d) + len(e)

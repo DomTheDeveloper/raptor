@@ -1,0 +1,19 @@
+from rust import u8, clamp i16 as sample
+from "mixer.rs" import GAIN, unlim LIMIT
+
+record Out:
+    left: sample
+    right: sample
+
+# Two sounds in one. Loud parts stay at the end of the range and do not wrap.
+def mix(a: sample, b: sample) -> sample:
+    return a * GAIN + b * GAIN
+
+# A tick counter of one byte. It goes from 255 to 0.
+def tick(t: u8) -> u8:
+    return t + 1
+
+def main(a: sample, b: sample, t: u8) -> int:
+    print(mix(a, b))
+    print(tick(t))
+    return LIMIT * 2

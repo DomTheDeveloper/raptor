@@ -1,0 +1,6 @@
+halt def pages(rows: int[0..10000]) -> int:
+    return (rows + 24) / 25
+
+halt def fits(rows: int[0..10000]) -> int:
+    let n = pages(rows)
+    return 1 if n*25 >= rows and n*25 < rows + 25 else 0

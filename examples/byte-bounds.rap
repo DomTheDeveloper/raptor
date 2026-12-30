@@ -1,0 +1,4 @@
+def average(a, b):
+    require a >= 0 and a <= 255
+    require b >= 0 and b <= 255
+    return (a + b) / 2

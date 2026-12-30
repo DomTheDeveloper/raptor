@@ -1,0 +1,9 @@
+def blur(src: u8[600, 512]) -> u8[474, 386]:
+    for y in range(474):
+        for x in range(386):
+            var acc: u32 = 0
+            for dy in range(127):
+                for dx in range(127):
+                    acc = acc + src[y + dy, x + dx]
+            dst[y, x] = (acc + 8064) / 16129
+    return dst

@@ -1,0 +1,11 @@
+def capacity(rows, aisles):
+    seats = 0
+    for r in range(12):
+        if r < rows:
+            for c in range(16):
+                if c % 8 >= aisles:
+                    seats += 1
+    return seats
+
+def venue(rows: int[0..12], aisles: int[0..3]):
+    return capacity(rows, aisles)

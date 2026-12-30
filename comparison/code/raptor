@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""A fail-closed Raptor target for exact pairwise products and balanced sums."""
+import argparse,hashlib,json,os,subprocess,sys,tempfile
+from pathlib import Path
+sys.dont_write_bytecode=True
+root=Path(__file__).resolve().parent
+sys.path[:0]=[str(root/'src'),str(root/'stack')]
+from frontend import compile_source,need
+from resources import shape,plan,rules,image,byte_envelope
+from audit import audit
+
+def serialize(data):return (json.dumps(data,indent=2)+'\n').encode()
+def certify(source,exe,action,requested):
+    verifying=action!='build'
+    receipt=Path(str(exe)+'.cert.json')
+    if not verifying:
+        need(not any(os.path.lexists(p) for p in (exe,receipt)),'ExistsError','Supply a fresh location.')
+    data=source.read_bytes()
+    ir=compile_source(data.decode())
+    if verifying:
+        old=receipt.read_bytes()
+        layout=json.loads(old)['memory']['layout']
+    else:layout=requested
+    need(layout in ('matched','compact'),'LayoutError','Unknown storage policy.')
+    with tempfile.TemporaryDirectory(dir=None if verifying else exe.parent) as folder:
+        rebuilt=Path(folder).resolve()/'image'
+        subprocess.run(['bash',root/'src/link.sh',rebuilt,layout,'',str(ir['reverse']),str(ir['signMode'])],check=True)
+        stack=audit(rebuilt)
+        need(stack['perLevelBytes']>0,'TerminationError','Expected balanced native recursion.')
+        report=dict(schema='raptor.ledger.v1',sourceSHA256=hashlib.sha256(data).hexdigest(),
+           platform='Linux x86-64. Native CPU features selected by GCC.',lowering=ir,
+           **rules(layout),image=image(rebuilt),stack=stack,
+           verification='Checked language fragment, resource formulas and linked stack replay. Lean and Coq cover the mathematical model. Parser, translator, host compiler and runtime are trusted.')
+        encoded=serialize(report)
+        if verifying:
+            need(exe.read_bytes()==rebuilt.read_bytes() and old==encoded,'CertificateError','Program or receipt differs from a fresh compilation.')
+        else:
+            (rebuilt.parent/'receipt').write_bytes(encoded)
+            os.link(rebuilt.parent/'receipt',receipt)
+            try:os.link(rebuilt,exe)
+            except BaseException:
+                receipt.unlink()
+                raise
+    return report
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    sub=parser.add_subparsers(dest='action',required=True)
+    for action in ('build','verify','plan','bound'):
+        cmd=sub.add_parser(action)
+        cmd.add_argument('source',type=Path)
+        cmd.add_argument('executable',type=Path)
+        if action=='build':cmd.add_argument('--layout',choices=['compact','matched'],default='compact')
+        if action=='bound':cmd.add_argument('file_bytes',type=int,help='largest file in bytes, no CSV needed')
+        if action=='plan':
+            cmd.add_argument('input',type=Path)
+            cmd.add_argument('--max-bytes',type=int,help='limit requested dynamic bytes')
+            cmd.add_argument('--max-stack',type=int,help='limit additional stack bound')
+            cmd.add_argument('--max-work',type=int,help='limit modeled pair plus merge capacity units')
+    a=parser.parse_args()
+    r=certify(a.source,a.executable,a.action,getattr(a,'layout',None))
+    report={'entry':r['lowering']['entry'],'status':a.action,'executableSHA256':r['stack']['executableSHA256']}
+    if a.action=='bound':
+        report.update(byte_envelope(a.file_bytes,r['memory']['layout'],r['stack']))
+    elif a.action=='plan':
+        concrete=plan(shape(a.input),r['memory']['layout'],r['stack'])
+        mem=concrete['memory']
+        for code,unit,limit,amount in [('MemoryBudgetError','dynamic bytes',a.max_bytes,mem['requestedPeakBytes']),
+           ('StackBudgetError','stack bytes',a.max_stack,mem['additionalStackBound']),
+           ('WorkBudgetError','modeled work units',a.max_work,concrete['time']['normalizedArithmeticWorkUpperBound'])]:
+            need(limit is None or amount<=limit,code,f'Need a budget of {amount} {unit}, received {limit}.')
+        envelope=byte_envelope(concrete['shape']['F'],r['memory']['layout'],r['stack'])
+        need(mem['requestedPeakBytes']<=envelope['dynamicBytesAtMost'] and
+             mem['additionalStackBound']<=envelope['additionalStackBytesAtMost'] and
+             concrete['time']['normalizedArithmeticWorkUpperBound']<=envelope['arithmeticWorkUnitsAtMost'],
+             'ResourceError','File envelope exceeded.')
+        report.update(concrete)
+    else:
+        report.update(time=r['time']['allAcceptedInputs'],dynamic=r['memory']['requestedPeak'],
+                      stack=str(r['stack']['baseBytes'])+' + '+str(r['stack']['perLevelBytes'])+' * ceil_log2(max(n,1))')
+    print(serialize(report).decode(),end='')
+if __name__=='__main__':
+    try: main()
+    except (KeyError,TypeError,ValueError,OSError,subprocess.CalledProcessError) as e:
+        raise SystemExit(str(e))

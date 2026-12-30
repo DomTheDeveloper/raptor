@@ -1,0 +1,7 @@
+pure def square(x):
+    return x*x
+
+pure def energy(xs: int[], divisor):
+    if divisor == 0:
+        return 0
+    return sum(square(x) for x in xs if x > 0) / divisor

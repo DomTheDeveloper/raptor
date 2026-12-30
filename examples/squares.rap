@@ -1,0 +1,2 @@
+halt def squares(n: int) -> int:
+    return sum([i * i for i in range(n)])

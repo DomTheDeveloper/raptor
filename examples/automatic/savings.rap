@@ -1,0 +1,7 @@
+def balance(months):
+    if months <= 0:
+        return 100000
+    return balance(months - 1) * 1005 / 1000 + 5000
+
+def savings(months: int[0..120]):
+    return balance(months)

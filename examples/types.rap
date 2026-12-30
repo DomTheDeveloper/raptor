@@ -1,0 +1,9 @@
+type pair(t) = t[=2]
+
+def apply(f: type, t: type) -> type:
+    return f(t)
+
+type stereo = apply(pair, u8)
+
+def mix(frame: stereo):
+    return (frame[0] + frame[1]) / 2

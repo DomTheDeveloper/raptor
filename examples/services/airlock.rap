@@ -1,0 +1,9 @@
+halt def transition(state: int, action: int) -> int:
+    if action == 0:
+        return 0
+    if state == 0:
+        return action
+    return state
+
+halt def interlocked(state: int) -> int:
+    return 1 if state >= 0 and state <= 2 else 0

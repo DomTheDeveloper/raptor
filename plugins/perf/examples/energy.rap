@@ -1,0 +1,6 @@
+from perf import single_pass, no_alloc
+
+@single_pass
+@no_alloc
+pure def energy(xs: int[]):
+    return sum(x*x for x in xs if x > 0)

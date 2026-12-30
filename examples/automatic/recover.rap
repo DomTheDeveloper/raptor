@@ -1,0 +1,5 @@
+def product(x: u32, y: u64):
+    return x * y
+def recover(x: u32, y: u64):
+    require y != 0
+    return product(x,y) / y + 1

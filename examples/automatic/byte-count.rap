@@ -1,0 +1,7 @@
+def bytes_needed(value: int[0..9223372036854775807]):
+    remaining = value
+    count = 0
+    while remaining > 0:
+        count += 1
+        remaining = remaining / 256
+    return count

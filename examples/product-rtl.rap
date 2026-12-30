@@ -1,0 +1,5 @@
+def product(x: u16, y: u16):
+    var total = 0
+    for i in range(10000):
+        total += x * y + i
+    return total

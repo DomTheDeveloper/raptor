@@ -1,0 +1,37 @@
+# Run with the arguments [250, 10]. Try [10, 20] as well.
+policy Reset(x, lo, hi) = lo
+policy Middle(x, lo, hi) = lo + (hi - lo) / 2
+
+# Reflect once at either edge, then stop at the far edge for large excursions.
+policy Reflect(x, lo, hi):
+    return max(lo, 2 * hi - x) if x > hi else min(hi, 2 * lo - x)
+
+type Channel(P) = P(u8)
+type Pixel = Channel(Reflect)
+
+def reflected(x: u8, step: u8) -> Pixel:
+    return x + step
+
+def reset(x: u8, step: u8) -> Channel(Reset):
+    return x + step
+
+def middle(x: u8, step: u8) -> Channel(Middle):
+    return x + step
+
+def capped(x: u8, step: u8) -> Channel(Clamp):
+    return x + step
+
+def cycle(x: u8, step: u8) -> Channel(Wrap):
+    return x + step
+
+def demo(x: u8, step: u8):
+    print("Wrap")
+    print(cycle(x, step))
+    print("Clamp")
+    print(capped(x, step))
+    print("Reset")
+    print(reset(x, step))
+    print("Middle")
+    print(middle(x, step))
+    print("Reflect")
+    return reflected(x, step)

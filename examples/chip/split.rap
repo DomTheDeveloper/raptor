@@ -1,0 +1,8 @@
+def gap(a: int, b: int):
+    return max(a,b) - min(b,a)
+
+def spread(a: int, b: int, c: int):
+    return gap(a,b) + gap(b,a) + gap(c,b)
+
+def split(x: int[0..1000000], y: int[0..1000000]):
+    return spread(x-y, y-x, x)

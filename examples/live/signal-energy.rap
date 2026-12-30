@@ -1,0 +1,11 @@
+def squared(x):
+    return x*x
+
+def sample(i, gain, bias):
+    return squared(gain*i + bias)
+
+def energy(n: int[0..100000], gain: int[0..50], bias: int[0..1000]):
+    total = 0
+    for i in range(n):
+        total += sample(i, gain, bias)
+    return total

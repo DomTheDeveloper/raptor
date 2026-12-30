@@ -1,0 +1,32 @@
+# Keep local binaries, receipts, optimizer snapshots and cache data private.
+/build/
+/dist/
+/out/
+/releases/
+/.raptor-cache/
+*.cert.json
+*.rap.bak*
+*.o
+*.so
+*.a
+*.gch
+*.wasm
+*.vcd
+
+# Development environments and proof artifacts
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+.lake/
+*.olean
+*.ilean
+*.vo
+*.vok
+*.vos
+*.glob
+*.aux
+*.log
+.env
+.env.*
+.DS_Store

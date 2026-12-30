@@ -1,0 +1,2 @@
+pure def scale(x):
+    return x+x+6

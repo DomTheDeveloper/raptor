@@ -1,0 +1,53 @@
+# Integer types are ordinary Raptor type declarations.
+# A sequence of bits keeps its element boundaries. UInt stores one number.
+type bit = int{0..1}
+type Bit = bit
+type Bits(n: int) = bit[=n]
+
+# Interpret a fixed layout as a nonnegative code, or a signed integer.
+# A non-power-of-two field can leave unused codes. Decoding checks them.
+type UnsignedCode(n: int{0..4096}) = Int(0, (1 << n) - 1)
+type SignedCode(n: int{1..4096}) = Int(-(1 << (n - 1)), (1 << (n - 1)) - 1)
+type Packed(T: type) = UnsignedCode(BitWidth(T))
+type Signed(T: type) = SignedCode(BitWidth(T))
+
+type UInt(n: int{1..128}) = Packed(Bits(n))
+type SInt(n: int{1..128}) = Signed(Bits(n))
+
+type UInt8 = UInt(8)
+type UInt16 = UInt(16)
+type UInt32 = UInt(32)
+type UInt64 = UInt(64)
+type UInt128 = UInt(128)
+
+type SInt8 = SInt(8)
+type SInt16 = SInt(16)
+type SInt32 = SInt(32)
+type SInt64 = SInt(64)
+type SInt128 = SInt(128)
+
+# The native target has 64-bit pointers.
+type USize = UInt64
+type ISize = SInt64
+
+type Byte = UInt8
+type Word = UInt16
+type DWord = UInt32
+type QWord = UInt64
+
+# An arithmetic policy composes with any of the bounded scalar types.
+type WrappingByte = Wrap(Byte)
+
+# Lowercase names are ordinary, replaceable aliases. Prefer int[], u8[64]
+# or bit[=8] in a declaration. A constructor can also be passed as a value.
+type byte = Byte
+type word = Word
+type dword = DWord
+type qword = QWord
+type uint = UInt
+type sint = SInt
+type packed = Packed
+type signed = Signed
+type array = Array
+type buffer = Buffer
+type result = Result

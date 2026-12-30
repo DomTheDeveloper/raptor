@@ -1,0 +1,18 @@
+finite def route(edges: Graph[128, 4], start: int, goal: int) -> Path[128]:
+    parent = {start: start}
+    todo = deque([start])
+    while todo:
+        here = todo.popleft()
+        if here == goal:
+            path = []
+            while here != start:
+                path.append(here)
+                here = parent[here]
+            path.append(start)
+            path.reverse()
+            return path
+        for nxt in edges[here]:
+            if nxt not in parent:
+                parent[nxt] = here
+                todo.append(nxt)
+    return []

@@ -1,0 +1,4 @@
+def distance(a: u8, b: u8):
+    if a > b:
+        return a - b
+    return b - a

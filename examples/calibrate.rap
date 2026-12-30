@@ -1,0 +1,5 @@
+halt def calibrate(x: int) -> int:
+    require x >= 0
+    require x <= 65535
+    ensure result == x * 3 + 7
+    return x * 3 + 7

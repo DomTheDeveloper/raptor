@@ -1,0 +1,3 @@
+halt def amount(name: text) -> Result[int]:
+    let cents = read_int_file(name)?
+    return cents * 2

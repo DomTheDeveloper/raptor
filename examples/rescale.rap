@@ -1,0 +1,3 @@
+halt def rescale(rows: list[(int, int)]) -> int:
+    let weighted = [(q * p * (q * q + 1)) / (q * q + 1) for q, p in rows]
+    return sum(weighted)

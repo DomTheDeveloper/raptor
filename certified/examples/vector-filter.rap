@@ -1,0 +1,9 @@
+def positives(xs: int[8]) -> int:
+    list kept = []
+    for x in xs:
+        if x > 0:
+            append(kept, x)
+    int total = 0
+    for value in kept:
+        total += value
+    return total

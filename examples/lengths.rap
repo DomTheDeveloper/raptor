@@ -1,0 +1,15 @@
+type pixel = u8[=4]
+type readings = u8[1024]
+
+def alpha(rgba: pixel):
+    return rgba[3]
+
+def average(samples: readings):
+    require len(samples) > 0
+    return sum(samples) / len(samples)
+
+def demo():
+    opacity = alpha([12, 24, 36, 255])
+    samples: readings = [15, 30]
+    samples.append(opacity)
+    return average(samples)

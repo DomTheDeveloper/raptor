@@ -1,0 +1,10 @@
+def usage(units):
+    if units <= 10:
+        return 50 * units
+    if units <= 20:
+        return 500 + 40 * (units - 10)
+    return 900 + 25 * (units - 20)
+
+def invoice(units: int[0..31], rush: int[0..1], zone: int[0..3]):
+    print("Total in cents")
+    print(usage(units) + 250 * rush + 75 * zone)

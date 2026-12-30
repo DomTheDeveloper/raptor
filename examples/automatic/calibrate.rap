@@ -1,0 +1,8 @@
+def reference(bias):
+    total = 0
+    for i in range(32):
+        total += (i + 1) * (i + bias)
+    return total
+
+def calibrate(sample: int[0..65535]):
+    return 5 * sample + reference(2)

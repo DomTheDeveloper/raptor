@@ -1,0 +1,9 @@
+def score(data: text):
+    total = 3
+    for x in data:
+        if x >= 15:
+            total += x
+    peak = 0
+    for z in data:
+        peak = max(peak,z)
+    return total + peak

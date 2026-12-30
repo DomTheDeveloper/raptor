@@ -1,0 +1,3 @@
+# The compiler reduces this sum to one integer.
+def calculate():
+    return sum(x*x for x in range(1_000_000))

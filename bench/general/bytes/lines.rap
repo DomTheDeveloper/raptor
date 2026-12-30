@@ -1,0 +1,7 @@
+# ensure result == count(data, byte == 10)
+def lines(data: text) -> int:
+    int count = 0
+    for byte in data:
+        if byte == 10:
+            count += 1
+    return count

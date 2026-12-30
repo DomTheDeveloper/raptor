@@ -1,0 +1,4 @@
+halt def units(rows: list[(int, int)]) -> int:
+    let adjusted = [q * (p + 1) for q, p in rows]
+    let previous = [q * p for q, p in rows]
+    return sum(adjusted) - sum(previous)
