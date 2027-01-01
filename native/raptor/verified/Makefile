@@ -59,7 +59,7 @@ ZDIR = ../../upstream/zlib
 io/word-%.o: $(ZDIR)/%.c $(wildcard $(ZDIR)/*.h) io/strict_match.h
 	$(CC) -std=gnu11 -O3 -march=native -fPIC -fwrapv -fvisibility=hidden -DHAVE_HIDDEN -ffunction-sections -fdata-sections -c $< -o $@
 io/strict.o: IO_OPT += -DHAVE_HIDDEN -fvisibility=hidden
-io/strict.o: io/gz.c io/gzinput.h io/encode.h io/parallel.h io/strict_match.h $(ZDIR)/deflate.c $(wildcard $(ZDIR)/*.h)
+io/strict.o: io/tokenize.h io/gz.c io/gzinput.h io/encode.h io/parallel.h io/strict_match.h $(ZDIR)/deflate.c $(wildcard $(ZDIR)/*.h)
 io/gzword.o: io/strict.o io/word-zutil.o io/word-trees.o
 	ld -r $^ -o $@
 io/members.o io/fastgz.o: io/early.h io/private_decoder.h

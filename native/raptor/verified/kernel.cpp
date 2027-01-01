@@ -182,8 +182,12 @@ int main(int argc,char**argv){
             // A fresh input pair is never observed after the sink. For a
             // rolling gzip consumer put the first output in the short-lived
             // plane. For contiguous compression put it in the first plane.
+            // Large level-one streams reserve whole input pairs in the queue.
+            // Store directly in wire order so inflation, CRC and tokenization
+            // each take one contiguous span. The serial fallback still tiles.
+            bool wholePair=flow.adapter=="gz"&&flow.schedule.second==1&&flow.schedule.first>=65536;
             if(flow.adapter=="gz"||flow.adapter=="fastgz"||flow.adapter=="members"){
-                unsigned desired=flow.adapter=="gz";
+                unsigned desired=flow.adapter=="gz"&&!wholePair;
                 if(flow.schedule.reverse!=desired){
                     swap(plan.result[0],plan.result[1]);
                     swap(plan.programs[0],plan.programs[1]);
@@ -227,7 +231,7 @@ int main(int argc,char**argv){
             // matcher. Other levels retain the installed zlib adapter.
             if(flow.adapter=="gz"&&flow.schedule.second==1){
                 flow.adapter="gzword";
-                if(flow.schedule.first>=65536)flow.schedule.policy|=RP_TOKENS;
+                if(wholePair)flow.schedule.policy|=RP_TOKENS;
             }
             if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
             fprintf(stderr,"fused %s %s loops=%d->1 tile=%u scratch=%d->0 step=%u\n",flow.adapter.c_str(),

@@ -1,0 +1,258 @@
+diff --git a/raptor/verified/Makefile b/raptor/verified/Makefile
+index d26cfcc..b25d2a5 100644
+--- a/raptor/verified/Makefile
++++ b/raptor/verified/Makefile
+@@ -59,7 +59,7 @@ ZDIR = ../../upstream/zlib
+ io/word-%.o: $(ZDIR)/%.c $(wildcard $(ZDIR)/*.h) io/strict_match.h
+ 	$(CC) -std=gnu11 -O3 -march=native -fPIC -fwrapv -fvisibility=hidden -DHAVE_HIDDEN -ffunction-sections -fdata-sections -c $< -o $@
+ io/strict.o: IO_OPT += -DHAVE_HIDDEN -fvisibility=hidden
+-io/strict.o: io/gz.c io/gzinput.h io/encode.h io/parallel.h io/strict_match.h $(ZDIR)/deflate.c $(wildcard $(ZDIR)/*.h)
++io/strict.o: io/tokenize.h io/gz.c io/gzinput.h io/encode.h io/parallel.h io/strict_match.h $(ZDIR)/deflate.c $(wildcard $(ZDIR)/*.h)
+ io/gzword.o: io/strict.o io/word-zutil.o io/word-trees.o
+ 	ld -r $^ -o $@
+ io/members.o io/fastgz.o: io/early.h io/private_decoder.h
+diff --git a/raptor/verified/io/encode.h b/raptor/verified/io/encode.h
+index 24b4258..db466ca 100644
+--- a/raptor/verified/io/encode.h
++++ b/raptor/verified/io/encode.h
+@@ -14,7 +14,12 @@ struct Encoder {
+ static int write_pair(struct Stream *s,U *x){
+     U *y=x+cfg.first;
+     U *first=cfg.reverse?y:x,*second=cfg.reverse?x:y;
+-    // Keep the original tile boundaries and flush policy for byte replay.
++#ifdef RP_STRICT
++    // Only the private parser can coalesce feeds. It retains lookahead and
++    // uses the original zlib block boundaries across calls.
++    if(s->out.opaque&&!cfg.reverse)return push(s,x,2u*cfg.first);
++#endif
++    // Keep the original tile boundaries for the ordinary deflater.
+     for(unsigned j=0;j<cfg.first;j+=cfg.tile){
+         unsigned len=cfg.first-j<cfg.tile?cfg.first-j:cfg.tile;
+         if(push(s,first+j,len))return -1;
+@@ -61,15 +66,18 @@ static int overlap_pairs(struct Stream *s,uint32_t footer[2]){
+             acquire(&e.space);
+             if(atomic_load(&e.failed))break;
+             U *x=slots+i*2u*cfg.first,*y=x+cfg.first;
+-            int rc=take(s,x,cfg.first);
+-            if(rc!=1||take(s,y,cfg.first)!=1||raptor_inplace(x,y,cfg.first)){
++            int rc=take(s,x,2u*cfg.first);
++            if(rc!=1||raptor_inplace(x,y,cfg.first)){
+                 if(!rc&&seen)result=1;
+                 e.planes[i]=NULL;
+                 release_slot(&e.ready);
+                 break;
+             }
+-            footer[0]=crc32(footer[0],cfg.reverse?y:x,cfg.first);
+-            footer[0]=crc32(footer[0],cfg.reverse?x:y,cfg.first);
++            if(!cfg.reverse)footer[0]=crc32(footer[0],x,2u*cfg.first);
++            else{
++                footer[0]=crc32(footer[0],y,cfg.first);
++                footer[0]=crc32(footer[0],x,cfg.first);
++            }
+             footer[1]+=cfg.first*2u;
+             e.planes[i]=x;
+             release_slot(&e.ready);
+diff --git a/raptor/verified/io/gz.c b/raptor/verified/io/gz.c
+index a730e52..db6b4f8 100644
+--- a/raptor/verified/io/gz.c
++++ b/raptor/verified/io/gz.c
+@@ -1,6 +1,9 @@
+ #define _GNU_SOURCE
+ #include "gzinput.h"
+ static int push(struct Stream*s,U*p,unsigned n){
++#ifdef RP_STRICT
++    if(s->out.opaque)return tokenize(&s->out,p,n);
++#endif
+     z_stream*z=&s->out;z->next_in=p;z->avail_in=n;
+     do{
+         int rc=deflate(z,n?Z_NO_FLUSH:Z_FINISH);
+diff --git a/raptor/verified/io/strict.c b/raptor/verified/io/strict.c
+index 50eaf99..af6b709 100644
+--- a/raptor/verified/io/strict.c
++++ b/raptor/verified/io/strict.c
+@@ -1,16 +1,10 @@
+-// The pinned raw deflater owns the dictionary. Redirect only its completed
+-// block callback, keeping all match decisions and block boundaries intact.
+ #define _GNU_SOURCE
+-#define _tr_flush_block rp_post_block
+ #include "../../../upstream/zlib/deflate.c"
+-#undef _tr_flush_block
+-extern void ZLIB_INTERNAL _tr_flush_block(deflate_state *,charf *,ulg,int);
+ #include "gzinput.h"
+ #include "parallel.h"
+ 
+ enum { QUEUED=3, SYMBOLS=3*(1<<14) }; // memLevel 8
+ struct TokenBlock {
+-    ct_data lit[L_CODES],dist[D_CODES];
+     unsigned used;
+     ulg length;
+     int last,stored;
+@@ -32,10 +26,21 @@ static void emit_blocks(void *arg){
+         struct TokenBlock *b=q->blocks+i;
+         if(b->last<0)return;
+         if(!q->failed){
+-            memcpy(d->dyn_ltree,b->lit,sizeof b->lit);
+-            memcpy(d->dyn_dtree,b->dist,sizeof b->dist);
++            // Build the frequency tables here, off the dictionary path.
++            // A zero distance is a literal. Otherwise the third byte stores
++            // the match length minus three, exactly as in _tr_tally_dist.
++            for(unsigned k=0;k<b->used;k+=3){
++                unsigned distance=b->symbols[k]+256u*b->symbols[k+1];
++                unsigned code=b->symbols[k+2];
++                if(!distance)d->dyn_ltree[code].Freq++;
++                else{
++                    d->dyn_ltree[_length_code[code]+LITERALS+1].Freq++;
++                    d->dyn_dtree[d_code(distance-1)].Freq++;
++                }
++            }
+             d->sym_next=b->used;
+-            memcpy(d->sym_buf,b->symbols,b->used);
++            // The slot is immutable until the writer returns it.
++            d->sym_buf=b->symbols;
+             // The carry bits between blocks stay with this one encoder.
+             _tr_flush_block(d,b->stored?(char*)b->raw:NULL,b->length,b->last);
+             if(fwrite(d->pending_buf,1,d->pending,stdout)!=d->pending)q->failed=1;
+@@ -44,29 +49,28 @@ static void emit_blocks(void *arg){
+         release_slot(&q->space);
+     }
+ }
+-void ZLIB_INTERNAL rp_post_block(deflate_state *s,charf *buf,ulg len,int last){
++static void rp_post_block(deflate_state *s,charf *buf,ulg len,int last){
+     struct Tokens *q=s->strm->opaque;
+-    if(!q){_tr_flush_block(s,buf,len,last);return;}
+-    acquire(&q->space);
+     struct TokenBlock *b=q->blocks+q->next;
+     q->next=(q->next+1)%QUEUED;
+     b->length=len;b->last=last;b->used=s->sym_next;
+-    memcpy(b->lit,s->dyn_ltree,sizeof b->lit);
+-    memcpy(b->dist,s->dyn_dtree,sizeof b->dist);
+-    memcpy(b->symbols,s->sym_buf,b->used);
+     b->stored=buf&&len<=sizeof b->raw;
+     if(b->stored)memcpy(b->raw,buf,len);
+     release_slot(&q->ready);
+-    _tr_init(s);
++    acquire(&q->space);
++    s->sym_next=0;
+ }
+ static void start_tokens(z_stream *z){
+     if(!(cfg.policy&RP_TOKENS)||parallelism()<3||z->opaque||
+-       z->state->sym_end>SYMBOLS)return;
++       z->state->sym_end!=SYMBOLS-3||z->state->level!=1||z->state->wrap||
++       z->state->w_size!=32768||z->state->hash_bits!=15)return;
+     struct Tokens *q=calloc(1,sizeof *q);
+     if(!q)return;
+     if(deflateInit2(&q->encoder,1,Z_DEFLATED,-15,8,Z_DEFAULT_STRATEGY)!=Z_OK)goto fail;
+     if(sem_init(&q->ready,0,0))goto close;
+-    if(sem_init(&q->space,0,QUEUED))goto destroy;
++    // Reserve one slot for the producer, even between calls. On failure
++    // or completion that slot carries the shutdown marker.
++    if(sem_init(&q->space,0,QUEUED-1))goto destroy;
+     launch(&q->worker);
+     if(q->worker.active){
+         z->opaque=q;
+@@ -84,7 +88,6 @@ fail:
+ static int end_tokens(z_stream *z){
+     struct Tokens *q=z->opaque;
+     if(!q)return 0;
+-    acquire(&q->space);
+     q->blocks[q->next].last=-1;
+     release_slot(&q->ready);
+     shutdown_worker(&q->worker);
+@@ -96,5 +99,6 @@ static int end_tokens(z_stream *z){
+     free(q);
+     return failed;
+ }
++#include "tokenize.h"
+ #define RP_STRICT
+ #include "gz.c"
+diff --git a/raptor/verified/io/tokenize.h b/raptor/verified/io/tokenize.h
+new file mode 100644
+index 0000000..2340f8b
+--- /dev/null
++++ b/raptor/verified/io/tokenize.h
+@@ -0,0 +1,58 @@
++#pragma once
++// Specialization of the pinned zlib level-one parser (see upstream/zlib).
++// Only for raw deflate, 32 KiB history, memLevel 8, no intermediate flush.
++// Three five-bit shifts erase the entire 15-bit rolling key. Rebuilding
++// from those bytes breaks the dependency on the previous match length.
++static inline unsigned insert3(deflate_state *s,unsigned pos){
++    const Bytef *w=s->window+pos;
++    unsigned key=((w[0]<<10)^(w[1]<<5)^w[2])&32767u;
++    unsigned prev=s->head[key];
++    s->prev[pos&32767u]=prev;
++    s->head[key]=(Pos)pos;
++    return prev;
++}
++static void finish_block(deflate_state *s,int last){
++    char *raw=s->block_start<0?NULL:(char*)s->window+s->block_start;
++    rp_post_block(s,raw,(long)s->strstart-s->block_start,last);
++    s->block_start=s->strstart;
++}
++static int tokenize(z_stream *z,U *input,unsigned bytes){
++    deflate_state *s=z->state;
++    struct Tokens *q=z->opaque;
++    z->next_in=input;z->avail_in=bytes;
++    for(;;){
++        if(s->lookahead<MIN_LOOKAHEAD){
++            fill_window(s);
++            if(s->lookahead<MIN_LOOKAHEAD&&bytes)return 0;
++            if(!s->lookahead){finish_block(s,1);return 0;}
++        }
++        unsigned pos=s->strstart,end=pos+s->lookahead,used=s->sym_next;
++        U *symbols=q->blocks[q->next].symbols;
++        do{
++            unsigned left=end-pos,match=0,distance=0;
++            unsigned head=left>=3?insert3(s,pos):0;
++            if(head&&pos-head<=32768-MIN_LOOKAHEAD){
++                s->strstart=pos;s->lookahead=left;
++                match=rp_match(s,head);
++                if(match>=3)distance=pos-s->match_start;
++            }
++            unsigned code;
++            if(distance){
++                code=match-3;
++                if(match<=4&&left-match>=3){
++                    insert3(s,pos+1);
++                    insert3(s,pos+2);
++                    if(match==4)insert3(s,pos+3);
++                }
++                pos+=match;
++            }else code=s->window[pos++];
++            // One little-endian store. The next symbol overwrites the spare
++            // byte. sym_end leaves three bytes of slack in every slot.
++            uint32_t token=distance|(code<<16);
++            memcpy(symbols+used,&token,sizeof token);
++            used+=3;
++        }while(end-pos>=MIN_LOOKAHEAD&&used<s->sym_end);
++        s->sym_next=used;s->strstart=pos;s->lookahead=end-pos;
++        if(used==s->sym_end)finish_block(s,0);
++    }
++}
+diff --git a/raptor/verified/kernel.cpp b/raptor/verified/kernel.cpp
+index 4ed5893..342f7e7 100644
+--- a/raptor/verified/kernel.cpp
++++ b/raptor/verified/kernel.cpp
+@@ -182,8 +182,12 @@ int main(int argc,char**argv){
+             // A fresh input pair is never observed after the sink. For a
+             // rolling gzip consumer put the first output in the short-lived
+             // plane. For contiguous compression put it in the first plane.
++            // Large level-one streams reserve whole input pairs in the queue.
++            // Store directly in wire order so inflation, CRC and tokenization
++            // each take one contiguous span. The serial fallback still tiles.
++            bool wholePair=flow.adapter=="gz"&&flow.schedule.second==1&&flow.schedule.first>=65536;
+             if(flow.adapter=="gz"||flow.adapter=="fastgz"||flow.adapter=="members"){
+-                unsigned desired=flow.adapter=="gz";
++                unsigned desired=flow.adapter=="gz"&&!wholePair;
+                 if(flow.schedule.reverse!=desired){
+                     swap(plan.result[0],plan.result[1]);
+                     swap(plan.programs[0],plan.programs[1]);
+@@ -227,7 +231,7 @@ int main(int argc,char**argv){
+             // matcher. Other levels retain the installed zlib adapter.
+             if(flow.adapter=="gz"&&flow.schedule.second==1){
+                 flow.adapter="gzword";
+-                if(flow.schedule.first>=65536)flow.schedule.policy|=RP_TOKENS;
++                if(wholePair)flow.schedule.policy|=RP_TOKENS;
+             }
+             if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
+             fprintf(stderr,"fused %s %s loops=%d->1 tile=%u scratch=%d->0 step=%u\n",flow.adapter.c_str(),

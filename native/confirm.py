@@ -65,14 +65,17 @@ def report():
              'Only the two current builds run here. Every case has 80 new paired rounds in 20 shuffled blocks. Within each block the first build follows ABBA or BAAB, chosen at random. The timing and output checks match the four-build experiment. Positive percentages favor RAPTOR. Intervals use 5,000 paired block bootstrap draws. A lead needs the same direction in both halves and an interval excluding zero. The final row uses geometric means.','',
              '| Case | RAPTOR ms | C ms | Time saved | 95% interval | First half | Second half | Lead |',
              '|---|---:|---:|---:|---:|---:|---:|---|']
+    scores = {}
     for i,key in enumerate([*data,'Suite']):
         x,y,delta = full[i]
         a,b = first[i][2],last[i][2]
         values = sorted(s[i][2] for s in draws)
         lo,hi = values[125],values[4874]
         win = 'RAPTOR' if min(lo,a,b)>0 else 'C' if max(hi,a,b)<0 else 'Open'
+        scores[key] = (delta, win)
         lines.append(f'| {key} | {x:.2f} | {y:.2f} | {delta:+.2f}% | {lo:+.2f}% to {hi:+.2f}% | {a:+.2f}% | {b:+.2f}% | {win} |')
     P('work/confirm.md').write_text('\n'.join(lines)+'\n')
+    return scores
 
 
 if __name__=='__main__':

@@ -33,7 +33,12 @@ const struct Schedule raptor_schedule={16,0,0,1,"SELECT [batch],[a],[b] FROM [ti
 #elif APP==2
 const struct Schedule raptor_schedule={3840,2160,261120,1,"",ENABLE(RP_REUSE)|STAGE(RP_PLANES)|ADVANCE(RP_AHEAD)};
 #elif APP==3
+#if defined(PRIOR_OVERLAP) || defined(PRIOR_STAGE) || defined(FROZEN) || defined(PRE_JOIN) || defined(ORIGINAL)
 const struct Schedule raptor_schedule={262144,1,65536,1,"",STAGE(RP_TOKENS)};
+#else
+#define WIRE_ORDER
+const struct Schedule raptor_schedule={262144,1,65536,0,"",RP_TOKENS};
+#endif
 #elif APP==5
 const struct Schedule raptor_schedule={262144,1,65536,0,"",ENABLE(RP_BATCH)|JOIN_POLICY|STAGE(RP_RELEASE)};
 #elif APP==4

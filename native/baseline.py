@@ -48,7 +48,8 @@ def restore(source, destination, checksums, patch):
     print(f"Verified {len(manifest)} source files in {destination}")
 
 
-restore("raptor", "staged", "speed/staged.sha256", "speed/staged.patch")
+restore("raptor", "overlap", "speed/overlap.sha256", "speed/overlap.patch")
+restore("overlap", "staged", "speed/staged.sha256", "speed/staged.patch")
 restore("staged", "locked", "speed/locked.sha256", "speed/locked.patch")
 restore("locked", "prior", "speed/prior.sha256", "speed/prior.patch")
 restore("prior", "anchor", "speed/anchor.sha256", "speed/anchor.patch")

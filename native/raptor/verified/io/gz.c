@@ -1,6 +1,9 @@
 #define _GNU_SOURCE
 #include "gzinput.h"
 static int push(struct Stream*s,U*p,unsigned n){
+#ifdef RP_STRICT
+    if(s->out.opaque)return tokenize(&s->out,p,n);
+#endif
     z_stream*z=&s->out;z->next_in=p;z->avail_in=n;
     do{
         int rc=deflate(z,n?Z_NO_FLUSH:Z_FINISH);

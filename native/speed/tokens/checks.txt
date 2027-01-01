@@ -1,0 +1,283 @@
+Verified 203 source files in overlap
+Verified 202 source files in staged
+Verified 199 source files in locked
+Verified 195 source files in prior
+Verified 193 source files in anchor
+Verified 191 source files in checkpoint
+Verified 189 source files in previous
+Verified 188 source files in before
+PASS all 10 overlap programs and 7 fixtures match the last public run
+PASS worker settings and exact bytes members
+PASS worker settings and exact bytes gzip
+PASS worker settings and exact bytes video
+PASS unmatched 4K packet
+PASS late input and output failures members
+PASS late input and output failures gzip
+PASS late input and output failures fastgzip
+PASS step 1 including both guard edges, unaligned spans, divisibility, output and errors
+PASS step 64 including both guard edges, unaligned spans, divisibility, output and errors
+PASS step 128 including both guard edges, unaligned spans, divisibility, output and errors
+PASS step 256 including both guard edges, unaligned spans, divisibility, output and errors
+PASS sqlite RELRO, non-executable stack and disjoint writable/executable loads
+PASS video RELRO, non-executable stack and disjoint writable/executable loads
+PASS gzip RELRO, non-executable stack and disjoint writable/executable loads
+PASS fastgzip RELRO, non-executable stack and disjoint writable/executable loads
+PASS rejected unknown identifier
+PASS rejected foreign group
+PASS rejected invalid order
+PASS rejected no sum
+PASS rejected invalid target
+PASS rejected fold on frames
+PASS rejected stream on SQL
+PASS rejected changed sign
+PASS rejected unknown dimensions
+PASS rejected wrong sink
+PASS rejected arbitrary command
+PASS rejected malformed input
+PASS rejected wrong input access
+PASS rejected duplicate output
+PASS rejected unmatched record
+PASS rejected block size
+PASS rejected deflate level
+PASS rejected missing marker
+PASS alternate SQL schema, sparse groups, ties, empty input and seven bad rows
+PASS gzip length 1 two multi-member cases, seven failures
+PASS gzip length 63 two multi-member cases, seven failures
+PASS gzip length 65 two multi-member cases, seven failures
+PASS gzip length 65537 two multi-member cases, seven failures
+PASS gzip length 131071 two multi-member cases, seven failures
+PASS six padded-stride frames, reversed ordering, invalid dimensions, odd frames and invalid input
+PASS compiler determinism on all three programs
+PASS read-only reduction, 256 tail residues, guard edges and all byte pairs
+PASS sparse signed rowid extremes, invalid partition, shadowed rowid and view
+PASS repeated packets, one-plane changes and pair permutations
+PASS interleaved grayscale tracks, both selections and all worker limits
+PASS extra PNGs outside the selected stream, partial signature and oversized chunk
+PASS valid PNG pairs without a Matroska container rejected before publication
+PASS cold and warm batch ordering
+fused gzword transform loops=3->1 tile=65535 scratch=786432->0 step=0
+fused gzword transform loops=3->1 tile=65536 scratch=786432->0 step=256
+fused gzword transform loops=3->1 tile=65536 scratch=786432->0 step=0
+fused gzword transform loops=3->1 tile=65536 scratch=786432->0 step=0
+fused gzword transform loops=3->1 tile=65536 scratch=786432->0 step=0
+PASS ordering removed for symmetric reduction and retained for asymmetric reduction
+PASS 12 varied gzip inputs, exact strict and member replay, single fast stream, bad trailers
+PASS strict output against system zlib at five queue boundaries, both orders and 1–4 lanes
+fused members transform loops=3->1 tile=1 scratch=786432->0 step=0
+PASS gzip members 1 1
+fused members transform loops=3->1 tile=127 scratch=786432->0 step=0
+PASS gzip members 127 0
+fused members transform loops=3->1 tile=65537 scratch=786432->0 step=0
+PASS gzip members 65537 1
+fused members transform loops=3->1 tile=262144 scratch=786432->0 step=256
+PASS gzip members 262144 0
+PASS gzip contracts 1 pairs
+PASS gzip contracts 3 pairs
+PASS gzip contracts 4 pairs
+PASS gzip contracts 5 pairs
+PASS gzip contracts 7 pairs
+PASS gzip contracts 11 pairs
+PASS gzip contracts 16 pairs
+PASS gzip contracts 31 pairs
+PASS gzip contracts 32 pairs
+PASS gzip contracts 33 pairs
+PASS PNG Sub prefix sums at all 8192 supported widths
+PASS 128 raw deflate joins, varied lengths, encodings, and undersized destinations
+PASS video work/test.mkv ASan UBSan
+PASS video work/fresh.mkv ASan UBSan
+PASS video work/long.mkv ASan UBSan
+PASS video failed thread launch
+PASS video selective worker launch failures
+PASS gzip work/input.gz ASan UBSan
+PASS gzip work/fresh.gz ASan UBSan
+PASS gzip failed thread launch
+PASS gzip selective worker launch failures
+PASS members work/input.gz ASan UBSan
+PASS members work/fresh.gz ASan UBSan
+PASS members failed thread launch
+PASS members selective worker launch failures
+PASS fastgzip work/input.gz ASan UBSan
+PASS fastgzip work/fresh.gz ASan UBSan
+PASS fastgzip failed thread launch
+PASS fastgzip selective worker launch failures
+PASS sqlite work/tiles.db ASan UBSan
+PASS sqlite work/fresh.db ASan UBSan
+PASS full link, prepared image, small mode and C sqlite
+PASS full link, prepared image, small mode and C video
+PASS full link, prepared image, small mode and C gzip
+PASS full link, prepared image, small mode and C fastgzip
+PASS damaged, truncated and wrong runtime images, preserved destination and missing image fallback
+PASS both gzip orders and encoders, 16 combinations including tails, fallback and invalid archives
+PASS SQLite WAL and newly committed updates
+PASS video prediction none
+PASS video prediction up
+PASS video prediction sub
+PASS video prediction mixed
+PASS video prediction paeth
+PASS all comparisons
+checked calls=6 shared_ops=5 code0=3879185 code1=3879201
+checked calls=3 shared_ops=5 code0=3879201 code1=3879185 loops=3->1 eliminated_bytes=786432 layout=in-place
+checked calls=3 shared_ops=5 code0=3879201 code1=3879185 loops=3->1 eliminated_bytes=786432 layout=register-sum
+PASS 1362686 positions, 530 guard configurations, bounds, null, aliases, sum and output bytes
+PASS 1362686 positions, 530 guard configurations, bounds, null, aliases, sum and output bytes
+passed 630910 pairs across 260 guarded lengths plus alias, null and range tests
+PASS cache hits match uncached ELF
+PASS rejected shifted input kernel: expected a single loop index
+PASS rejected different domain kernel: unequal loop domains
+PASS rejected read before producer kernel: read before production
+PASS rejected use of a different induction variable kernel: expected lane-local subscript
+PASS rejected duplicate write kernel: multiple writes or escaping temporary
+PASS rejected early observable write kernel: multiple writes or escaping temporary
+PASS rejected invalid store range kernel: no exact Optimal program through three steps
+PASS rejected out of bounds helper kernel: no exact Optimal program through three steps
+PASS rejected invalid denominator kernel: no exact Optimal program through three steps
+PASS rejected changed reduction sign kernel: difference may be negative
+PASS rejected unproven sign kernel: difference may be negative
+PASS rejected nonzero initializer kernel: expected local sum
+PASS rejected observable scratch kernel: expected private zeroed span
+PASS rejected tail effect kernel: expected a single loop index
+PASS rejected malformed input kernel: line 16: expected token before ''
+PASS corrupted cache recovered
+PASS concurrent cache publication
+PASS alternate pipeline 0 65536
+PASS alternate pipeline 1 65536
+PASS alternate pipeline 2 65536
+PASS alternate pipeline 3 65536
+PASS alternate pipeline 4 65536
+bits.rap 1849 4f9448883f412dd4e74631afdacdf3fdbb5164490ee64e9bac2941a41b2f2987
+calendar.rap 2457 1d037c28d78fa003e9c8c3d7f04ea42b7e1da2a3ab09dab4423285c01d787c94
+compose.rap 9108 4c35ae6864b9f626b39d39adc84482868a6e5c1b44fb9bf59f04ee0c6a7c9f34
+inferred.rap 1852 4b2566c7eb2dddb614153d75de02bbee207f0f586b0ff041e791d3ff47c817dd
+lookup.rap 2132 3066494fc18d0c15df584a6e233024c4fc5cfef87ce94840d6051a70f845611e
+object.rap 3039 c2fbfb14f839293517034efeb3cd53d1e92085f534089554b5437a8fade4a0e1
+pixels.rap 1756 2239cb7f2c52b469c6b98efdd029a68e1c5000a7f71e1c0c55a6175bbfd3de84
+pulsedynamics.rap 4013 0cd107e0bc9d597efffcf8d31710044e21fcbc51ea5727aafeecd72cad7e7025
+pulsefilters.rap 4996 aff0a34e9bf03398d143ed09a98d7ec73628d8dda5304075e206d6ad79610b4d
+pulselevel.rap 4841 f5ade5e55cd7c56f9a78f35adbad9adbd417463959e11f24e4d6a7b1be696eb8
+pulsetime.rap 4849 29a9773ee7d679087fa96b5da8a535ef113e9d5fca817ae3819348082bab3016
+rasteraxisx.rap 5548 a6b6bc536e93489adb712af2e88aa7024d9ebbaf79aca89d58c6ade661eb21a9
+rasteraxisy.rap 5446 18f4405748a3a46b15e4a3b7cd3f81f766f1a7a2158063c3c01065a9799fef94
+rasterdetail.rap 5711 857d523d9d03ca2f4fef1f790d5b1951ce0b1f7e94a05e1e3f04cfbfad341986
+rasterspatial.rap 4172 5b3be9c12373f51789fc4a6c6b85ca6edcd146af345c1205001f2420f2d77435
+rastertone.rap 4068 596690d95fd25f1b99d8fd133de343a41d02c4c9bc402a9bace00931499f8cd6
+samples.rap 1617 ca8d22d16de28e059269d2d12f68773bf6118b00b77f3f1cf87250e4dca92f98
+seriescumulative.rap 4399 7e204b6eafe6dd82a50a30e2c642c338f5746f9e6f87e2e9296fb11e9b846e85
+seriesfeatures.rap 4727 8eceaa72ecc0e17a7d7bbfd14b2750369475f58c2d24311420ec6a0a58f4ac33
+seriesoffsets.rap 4210 e14664fed3438533fa746a1fadba5fb2bd439286d1f59377d66ec6a2a824787d
+serieswindows.rap 5656 8efbfe62667eb7c809484688367c1dda080d8bcb57826659cf53edd1b7bd87cb
+signed.rap 1865 18adc82a240fa1354ec214805f40a631e62a2ec7fe5f1bc2c23a1c14e707cfe0
+variables.rap 3039 c2fbfb14f839293517034efeb3cd53d1e92085f534089554b5437a8fade4a0e1
+C emission matched in all cases
+PASS private cache miss, hit, corruption recovery
+PASS rejected invalid syntax
+PASS rejected unsupported result
+PASS rejected index
+PASS rejected divide
+PASS rejected helper overflow
+PASS rejected invalid return
+PASS rejected repeated output
+PASS rejected unexpected bound
+PASS changed source and 65536 results x y
+PASS changed source and 65536 results max(x,y) min(y,x)
+PASS changed source and 65536 results midpoint(y,x) midpoint(x,y)
+PASS changed source and 65536 results max(x-y,0) min(x+y,255)
+PASS changed source and 65536 results (x+y)%256 (x-y+256)%256
+PASS changed source and 65536 results high(y,x) low(y,x)
+PASS gzip contracts 1 pairs
+PASS gzip contracts 3 pairs
+PASS gzip contracts 4 pairs
+PASS gzip contracts 5 pairs
+PASS gzip contracts 7 pairs
+PASS gzip contracts 11 pairs
+PASS gzip contracts 16 pairs
+PASS gzip contracts 31 pairs
+PASS gzip contracts 32 pairs
+PASS gzip contracts 33 pairs
+CHECKS_COMPLETE
+PASS 178 queued raw deflate streams matched zlib 1.4
+PASS ASan UBSan 178 queued raw deflate streams matched zlib 1.4
+PASS balanced block 1
+PASS balanced block 2
+PASS balanced block 3
+PASS balanced block 4
+PASS balanced block 5
+PASS balanced block 6
+PASS balanced block 7
+PASS balanced block 8
+PASS balanced block 9
+PASS balanced block 10
+PASS balanced block 11
+PASS balanced block 12
+PASS balanced block 13
+PASS balanced block 14
+PASS balanced block 15
+PASS balanced block 16
+PASS balanced block 17
+PASS balanced block 18
+PASS balanced block 19
+PASS balanced block 20
+PASS confirmation block 1
+PASS confirmation block 2
+PASS confirmation block 3
+PASS confirmation block 4
+PASS confirmation block 5
+PASS confirmation block 6
+PASS confirmation block 7
+PASS confirmation block 8
+PASS confirmation block 9
+PASS confirmation block 10
+PASS confirmation block 11
+PASS confirmation block 12
+PASS confirmation block 13
+PASS confirmation block 14
+PASS confirmation block 15
+PASS confirmation block 16
+PASS confirmation block 17
+PASS confirmation block 18
+PASS confirmation block 19
+PASS confirmation block 20
+PASS 18 distinct 4K output hashes, 80 launches. Clip SHA256 3af550d252e548829ec2e993472d5c3b97b707cc1d5eb7dcb4c3b2ea3bfa0b81
+Median elapsed ms {'prior': 75.42, 'prior-c': 75.26, 'raptor': 73.6, 'c': 73.41}
+PASS identical inputs and frozen reference executables against archived manifest
+PASS 3520 records, 80 per variant per input, 20 in each position
+PASS 480 batches in the isolated loop comparison
+PASS strict scaling block 1
+PASS strict scaling block 2
+PASS strict scaling block 3
+PASS strict scaling block 4
+PASS strict scaling block 5
+PASS strict scaling block 6
+frames prior 53.37 ms wall, 107.35 ms CPU, 3200 KiB
+frames prior-c 50.00 ms wall, 104.19 ms CPU, 3200 KiB
+frames raptor 56.53 ms wall, 111.20 ms CPU, 3200 KiB
+frames c 59.10 ms wall, 115.89 ms CPU, 3200 KiB
+pages prior 135.88 ms wall, 198.93 ms CPU, 3200 KiB
+pages prior-c 135.46 ms wall, 199.92 ms CPU, 3200 KiB
+pages raptor 127.55 ms wall, 193.06 ms CPU, 3200 KiB
+pages c 127.54 ms wall, 191.55 ms CPU, 3200 KiB
+PASS gzip controls 1
+PASS gzip controls 2
+PASS gzip controls 3
+PASS gzip controls 4
+PASS gzip controls 5
+PASS gzip controls 6
+PASS gzip controls 7
+PASS gzip controls 8
+PASS gzip controls 9
+PASS gzip controls 10
+base overlap-rolling 36.1 59.14
+base overlap-ordered 35.88 58.44
+base raptor-rolling 33.25 59.73
+base raptor-ordered 34.15 58.83
+fresh overlap-rolling 24.42 51.95
+fresh overlap-ordered 25.42 53.05
+fresh raptor-rolling 23.34 53.67
+fresh raptor-ordered 24.22 53.65
+frames overlap-rolling 56.23 104.59
+frames overlap-ordered 57.0 106.2
+frames raptor-rolling 51.02 107.42
+frames raptor-ordered 55.15 107.13
+pages overlap-rolling 141.16 198.82
+pages overlap-ordered 138.14 198.32
+pages raptor-rolling 131.07 192.62
+pages raptor-ordered 127.56 192.38

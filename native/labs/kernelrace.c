@@ -54,10 +54,18 @@ int main(int argc,char **argv){
             }
             cpu=clock_ns(CLOCK_THREAD_CPUTIME_ID)-cpu;
             wall=clock_ns(CLOCK_MONOTONIC)-wall;
+#ifdef PRIOR_REVERSED
+            // This symmetric transform was stored in reverse order by
+            // the prior gzip compiler. Normalize only outside the timer.
+            if(index){U *t=a;a=b;b=t;}
+#endif
             if(!position){
                 memcpy(want,a,n);memcpy(want+n,b,n);
                 expected=check;
             }else if(check!=expected||memcmp(a,want,n)||memcmp(b,want+n,n))return 4;
+#ifdef PRIOR_REVERSED
+            if(index){U *t=a;a=b;b=t;}
+#endif
             if(trial>=0)printf("%s,%ld,%d,%d,%s,%d,%llu,%llu\n",argv[1],n,trial,position,
                 index?"c":"raptor",iterations,(unsigned long long)wall,(unsigned long long)cpu);
         }

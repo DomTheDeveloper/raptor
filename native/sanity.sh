@@ -46,3 +46,9 @@ for input in work/tiles.db work/fresh.db; do
     bin/sqlite-native "$input" | cmp - work/safe.out
     echo PASS sqlite "$input" ASan UBSan
 done
+# Force the raw queue under instrumentation, including tiny and partial feeds.
+if (( $(python3 -c 'import os;print(len(os.sched_getaffinity(0)))') >= 3 )); then
+    gcc "${flags[@]}" -DHAVE_HIDDEN -fvisibility=hidden labs/tokens.c \
+        upstream/zlib/{zutil,trees}.c -lz -o work/test-tokens
+    python3 -c 'from tokencheck import check; check("work/test-tokens")'
+fi
