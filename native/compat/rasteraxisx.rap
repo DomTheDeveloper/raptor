@@ -1,0 +1,91 @@
+def bound(x: int) -> int:
+    if x < 0:
+        return 0
+    if x > 255:
+        return 255
+    return x
+
+def getcell(data: int[=262144], j: int) -> int:
+    if j < 0 or j >= 262144:
+        return 0
+    return data[j]
+
+def mag(x: int) -> int:
+    if x < 0:
+        return -x
+    return x
+
+def op_blurx(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let mid = data[i]
+        var low = mid
+        var high = mid
+        if i%w > 0:
+            low = getcell(data,i-1)
+        if i%w+1 < w:
+            high = getcell(data,i+1)
+        out[i] = (low+mid*2+high+2)/4
+    return 0
+
+def op_sharpx(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let mid = data[i]
+        var low = mid
+        var high = mid
+        if i%w > 0:
+            low = getcell(data,i-1)
+        if i%w+1 < w:
+            high = getcell(data,i+1)
+        out[i] = bound(3*mid-low-high)
+    return 0
+
+def op_edgex(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let mid = data[i]
+        var low = mid
+        var high = mid
+        if i%w > 0:
+            low = getcell(data,i-1)
+        if i%w+1 < w:
+            high = getcell(data,i+1)
+        out[i] = mag(high-low)
+    return 0
+
+def op_erodex(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let mid = data[i]
+        var low = mid
+        var high = mid
+        if i%w > 0:
+            low = getcell(data,i-1)
+        if i%w+1 < w:
+            high = getcell(data,i+1)
+        out[i] = min(mid,min(low,high))
+    return 0
+
+def op_dilatex(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let mid = data[i]
+        var low = mid
+        var high = mid
+        if i%w > 0:
+            low = getcell(data,i-1)
+        if i%w+1 < w:
+            high = getcell(data,i+1)
+        out[i] = max(mid,max(low,high))
+    return 0
+
+def op_medianx(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let mid = data[i]
+        var low = mid
+        var high = mid
+        if i%w > 0:
+            low = getcell(data,i-1)
+        if i%w+1 < w:
+            high = getcell(data,i+1)
+        out[i] = mid+low+high-min(mid,min(low,high))-max(mid,max(low,high))
+    return 0
+
+def entry() -> int:
+    return 0

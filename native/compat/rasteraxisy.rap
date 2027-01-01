@@ -1,0 +1,91 @@
+def bound(x: int) -> int:
+    if x < 0:
+        return 0
+    if x > 255:
+        return 255
+    return x
+
+def getcell(data: int[=262144], j: int) -> int:
+    if j < 0 or j >= 262144:
+        return 0
+    return data[j]
+
+def mag(x: int) -> int:
+    if x < 0:
+        return -x
+    return x
+
+def op_blury(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let mid = data[i]
+        var low = mid
+        var high = mid
+        if i >= w:
+            low = getcell(data,i-w)
+        if i+w < n:
+            high = getcell(data,i+w)
+        out[i] = (low+mid*2+high+2)/4
+    return 0
+
+def op_sharpy(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let mid = data[i]
+        var low = mid
+        var high = mid
+        if i >= w:
+            low = getcell(data,i-w)
+        if i+w < n:
+            high = getcell(data,i+w)
+        out[i] = bound(3*mid-low-high)
+    return 0
+
+def op_edgey(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let mid = data[i]
+        var low = mid
+        var high = mid
+        if i >= w:
+            low = getcell(data,i-w)
+        if i+w < n:
+            high = getcell(data,i+w)
+        out[i] = mag(high-low)
+    return 0
+
+def op_erodey(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let mid = data[i]
+        var low = mid
+        var high = mid
+        if i >= w:
+            low = getcell(data,i-w)
+        if i+w < n:
+            high = getcell(data,i+w)
+        out[i] = min(mid,min(low,high))
+    return 0
+
+def op_dilatey(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let mid = data[i]
+        var low = mid
+        var high = mid
+        if i >= w:
+            low = getcell(data,i-w)
+        if i+w < n:
+            high = getcell(data,i+w)
+        out[i] = max(mid,max(low,high))
+    return 0
+
+def op_mediany(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let mid = data[i]
+        var low = mid
+        var high = mid
+        if i >= w:
+            low = getcell(data,i-w)
+        if i+w < n:
+            high = getcell(data,i+w)
+        out[i] = mid+low+high-min(mid,min(low,high))-max(mid,max(low,high))
+    return 0
+
+def entry() -> int:
+    return 0

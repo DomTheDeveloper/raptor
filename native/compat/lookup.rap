@@ -1,0 +1,8 @@
+def work(seed: int[0..65535]) -> int:
+    var a: int[=65536] = 0
+    for i in range(65536):
+        a[i] = ((i*127+seed*19)%16)
+    var total = 0
+    for j in range(65536):
+        total += a[((j*4051+seed)%65536)]*(j%7)
+    return total

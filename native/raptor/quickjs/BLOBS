@@ -1,0 +1,17 @@
+094a8f124119ea179e3fe34586929a35402cf914  cutils.h
+de76f1a3feb6028c9c662933a41fe270cec02d3b  dtoa.h
+27f7e2612a8b9fe7bf184c117a81f2f0b0141686  libregexp-opcode.h
+0905bcb7973bd1ebbe883fabb449267dc7997a72  libregexp.h
+bda11f5f6f7268efe7cbff8322cc59ec12ae65de  libunicode-table.h
+be2f3cc2f03cb48fc1e942f5094266f5a4d54cdd  libunicode.h
+809831115feffd2d879e679c3adfdf242eab74bb  list.h
+ea461ae5e73e898cd26d666b97f7cb29aba96162  quickjs-atom.h
+8ac1036dd37bd752dbe219c96fe77e70098277c2  quickjs-opcode.h
+aa0f025c1825180cce114846bc061e405c3ffb9b  quickjs.h
+6a3aeca454bd60e4f79f2bfc39415c08f3dbb341  cutils.c
+ac1be8d8e1a49a5f088acc1f74728f172e74a447  dtoa.c
+b9ce0512d3d14736aab530b30b3efce0d864288b  libregexp.c
+70475f5a5581dbd7798c215fbd286547ebe73985  libunicode.c
+87e675e552cb639fa7545f0cebb19439962a22a4  quickjs.c
+2cf449dd3eea4291da7470bd322211b61981ccd8  LICENSE
+ba2d8bcded0796651a9a8e49b94bef882c0a3251  VERSION

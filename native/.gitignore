@@ -1,0 +1,16 @@
+/before/
+/bin/
+/work/
+/raptor/raptorc
+/raptor/checker/validate
+/raptor/checker/validate.*
+/raptor/checker/pack
+/raptor/verified/kernel
+/raptor/verified/raptorc
+/raptor/verified/raptorc.next
+*.o
+*.rti
+*.so
+__pycache__/
+*.log
+/results/*.txt

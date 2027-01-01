@@ -1,0 +1,58 @@
+def bound(x: int) -> int:
+    if x < 0:
+        return 0
+    if x > 255:
+        return 255
+    return x
+
+def getcell(data: int[=262144], j: int) -> int:
+    if j < 0 or j >= 262144:
+        return 0
+    return data[j]
+
+def op_mirror(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        out[i] = getcell(data,i-i%w+w-1-i%w)
+    return 0
+
+def op_flip(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        out[i] = getcell(data,n-w-i+i%w+i%w)
+    return 0
+
+def op_rotate(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        out[i] = getcell(data,n-1-i)
+    return 0
+
+def op_checker(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let x = i%w
+        let y = i/w
+        if (x+y)%2 == 0:
+            out[i] = bound(data[i]+v)
+        else:
+            out[i] = bound(data[i]-v)
+    return 0
+
+def op_mosaic(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        if v < 1:
+            return -1
+        let x = i%w
+        let y = i/w
+        out[i] = getcell(data,i-x%v-(y%v)*w)
+    return 0
+
+def op_vignette(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    let h = n/w
+    let den = w*w+h*h+1
+    for i in range(n):
+        let dx = (i%w)*2-w+1
+        let dy = (i/w)*2-n/w+1
+        let drop = (dx*dx+dy*dy)*v/den
+        out[i] = bound(data[i]-drop)
+    return 0
+
+def entry() -> int:
+    return 0

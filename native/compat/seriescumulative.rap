@@ -1,0 +1,71 @@
+def bound(x: int) -> int:
+    if x < -1000000:
+        return -1000000
+    if x > 1000000:
+        return 1000000
+    return x
+
+def op_cumsum(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var total = 0
+    for i in range(n):
+        total += data[i]
+        out[i] = bound(total)
+    return 0
+
+def op_cummean(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var total = 0
+    for i in range(n):
+        total += data[i]
+        out[i] = total/(i+1)
+    return 0
+
+def op_ema(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var state = 0
+    for i in range(n):
+        if i == 0:
+            state = data[i]
+        else:
+            state += (data[i]-state)*v/1000
+        out[i] = state
+    return 0
+
+def op_drawdown(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var peak = -1000000
+    for i in range(n):
+        if data[i] > peak:
+            peak = data[i]
+        out[i] = bound(peak-data[i])
+    return 0
+
+def op_drawtime(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var peak = -1000000
+    var last = 0
+    for i in range(n):
+        if data[i] >= peak:
+            peak = data[i]
+            last = i
+        out[i] = i-last
+    return 0
+
+def op_spread(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var low = 1000000
+    var high = -1000000
+    for i in range(n):
+        low = min(low,data[i])
+        high = max(high,data[i])
+        out[i] = bound(high-low)
+    return 0
+
+def op_runlength(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var length = 0
+    var prev = 0
+    for i in range(n):
+        if i == 0 or data[i] != prev:
+            length = 0
+        length += 1
+        prev = data[i]
+        out[i] = length
+    return 0
+
+def entry() -> int:
+    return 0

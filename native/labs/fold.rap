@@ -1,0 +1,19 @@
+def midpoint(x: int[0..255], y: int[0..255]) -> int[0..255]:
+    return (x+y+1)/2
+
+def transform(a: u8[=262144], b: u8[=262144], n: int[1..262144]) -> int:
+    var mid: u8[=262144] = 0
+    var lo: u8[=262144] = 0
+    var hi: u8[=262144] = 0
+    for i in range(n):
+        mid[i] = midpoint(a[i],b[i])
+    for j in range(n):
+        lo[j] = midpoint(min(a[j],b[j]),mid[j])
+        hi[j] = midpoint(max(a[j],b[j]),mid[j])
+    var score = 0
+    for k in range(n):
+        score += hi[k] - lo[k]
+    return score
+
+def entry() -> int:
+    return 0

@@ -1,0 +1,8 @@
+{
+  "model": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "core": "3",
+  "kernel": "6.18.64",
+  "gcc": "gcc (Debian 14.2.0-19) 14.2.0",
+  "ffmpeg": "ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "python": "3.12.16"
+}

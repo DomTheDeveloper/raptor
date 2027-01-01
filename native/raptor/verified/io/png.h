@@ -1,0 +1,112 @@
+#pragma once
+#include "inflate.h"
+#include <immintrin.h>
+// Sub reconstructs each byte by a prefix sum modulo 256. Carry the final
+// value of a block across the boundary. Never read into the next row.
+static void unfilter_sub(U *p,unsigned w){
+    unsigned i=0;
+    __m128i carry=_mm_setzero_si128();
+    for(;i+16<=w;i+=16){
+        __m128i x=_mm_loadu_si128((const __m128i*)(p+i));
+        x=_mm_add_epi8(x,_mm_slli_si128(x,1));
+        x=_mm_add_epi8(x,_mm_slli_si128(x,2));
+        x=_mm_add_epi8(x,_mm_slli_si128(x,4));
+        x=_mm_add_epi8(x,_mm_slli_si128(x,8));
+        x=_mm_add_epi8(x,carry);
+        _mm_storeu_si128((__m128i*)(p+i),x);
+        carry=_mm_shuffle_epi8(x,_mm_set1_epi8(15));
+    }
+    U last=(U)_mm_cvtsi128_si32(carry);
+    for(;i<w;i++)p[i]=last=(U)(last+p[i]);
+}
+// Speculate only on complete, independent, single-image grayscale packets.
+// Unsupported filters/chunks or an invalid stream restart the ordinary decoder.
+// No digest is published before every packet has passed.
+struct Scratch {
+    struct libdeflate_decompressor *dec;
+    U *rows[2];
+};
+static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
+    const unsigned w=cfg.first,h=cfg.second,stride=w+1;
+    const size_t raw=(size_t)stride*h;
+    if(v.size<45||v.size>(1<<24)||!v.data||v.flags!=1)return 0;
+    const U *p=v.data;
+    if(memcmp(p,"\211PNG\r\n\032\n",8))return 0;
+    size_t n=v.size-8,used=0;p+=8;
+    int header=0,phys=0,done=0;
+    while(n>=12){
+        uint32_t len=be32(p);
+        if(len>n-12||libdeflate_crc32(0,p+4,len+4)!=be32(p+len+8))return 0;
+        const U *data=p+8;
+        if(!header){
+            if(memcmp(p+4,"IHDR",4)||len!=13||be32(data)!=w||be32(data+4)!=h||
+               memcmp(data+8,"\010\0\0\0\0",5))return 0;
+            header=1;
+        }else if(!memcmp(p+4,"IDAT",4)){
+            if(!len||used+len>raw)return 0;
+            // A writable packet owns its bytes. The packed prefix ends
+            // before the next chunk, but can overlap this payload.
+            memmove(v.data+used,data,len);used+=len;
+        }else if(!memcmp(p+4,"pHYs",4)){
+            if(phys++||used||len!=9||data[8]>1)return 0;
+        }else if(!memcmp(p+4,"IEND",4)){
+            if(len||n!=12||!used)return 0;
+            done=1;break;
+        }else return 0;
+        n-=len+12;p+=len+12;
+    }
+    U *out=s->rows[slot];
+    size_t read=0,written=0;
+    if(!done||libdeflate_zlib_decompress_ex(s->dec,v.data,used,out,raw,&read,&written)||
+       read!=used||written!=raw)return 0;
+    for(unsigned y=0;y<h;y++){
+        U *row=out+(size_t)y*stride;
+        if(row[0]==1)unfilter_sub(row+1,w);
+        else if(row[0]==2){
+            if(y){
+                U *prev=row-stride;
+                unsigned x=1;
+                for(;x+63<=w;x+=64){
+                    __m512i a=_mm512_loadu_si512(row+x);
+                    __m512i b=_mm512_loadu_si512(prev+x);
+                    _mm512_storeu_si512(row+x,_mm512_add_epi8(a,b));
+                }
+                for(;x<=w;x++)row[x]=(U)(row[x]+prev[x]);
+            }
+        }else if(row[0])return 0;
+    }
+    return 1;
+}
+#define LIMIT 256
+static unsigned fast_frames(Format *fmt,int idx,Packet *packet,U hashes[][32]){
+    const unsigned stride=cfg.first+1;
+    const size_t raw=(size_t)stride*cfg.second;
+    if(raw<65536||raw>(1<<24)||getenv("RAPTOR_SMALL"))return 0;
+    struct Scratch s={libdeflate_alloc_decompressor(),{malloc(raw),malloc(raw)}};
+    unsigned count=0,answer=0;
+    if(!s.dec||!s.rows[0]||!s.rows[1])goto done;
+    for(;;){
+        int rc=av_read_frame(fmt,packet);
+        if(rc==AV_END){if(count&&!(count&1))answer=count;break;}
+        if(rc<0)break;
+        struct PacketInfo info;memcpy(&info,packet,sizeof info);
+        if(info.index!=idx){av_packet_unref(packet);continue;}
+        if(av_packet_make_writable(packet)<0)break;
+        memcpy(&info,packet,sizeof info);
+        if(count>=LIMIT||!gray_packet(&s,info,count&1))break;
+        av_packet_unref(packet);
+        if(++count%2==0){
+            struct FrameInfo v[2]={0};
+            for(int i=0;i<2;i++){
+                v[i].data[0]=s.rows[i]+1;
+                v[i].linesize[0]=stride;
+            }
+            if(pair(v,hashes+count-2))break;
+        }
+    }
+done:
+    av_packet_unref(packet);
+    if(s.dec)libdeflate_free_decompressor(s.dec);
+    free(s.rows[0]);free(s.rows[1]);
+    return answer;
+}

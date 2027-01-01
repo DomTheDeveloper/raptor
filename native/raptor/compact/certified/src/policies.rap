@@ -1,0 +1,7 @@
+# Raptor arithmetic prelude. x is the exact result, lo and hi are inclusive.
+# A bare x leaves the range proof to the checker. int(x) removes the bounds.
+policy Fit(x, lo, hi) = x
+policy Unlim(x, lo, hi) = int(x)
+policy Clamp(x, lo, hi) = min(hi, max(lo, x))
+# The second remainder handles negative inputs and intervals starting above zero.
+policy Wrap(x, lo, hi) = lo + ((x - lo) % (hi - lo + 1) + (hi - lo + 1)) % (hi - lo + 1)

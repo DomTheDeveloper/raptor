@@ -1,0 +1,10 @@
+def work(seed: int[0..65535]) -> int:
+    var total = 0
+    for i in range(65536):
+        let x = i*17+seed
+        var age: int[0..127] = x%128
+        var month: int[1..12] = x%12+1
+        var day: int[1..31] = x%31+1
+        age = (age+day)%128
+        total += age+month*3+day
+    return total

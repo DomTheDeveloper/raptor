@@ -1,0 +1,13 @@
+record Date:
+    age: int[0..127]
+    month: int[1..12]
+    day: int[1..31]
+
+def work(seed: int[0..65535]) -> int:
+    var total = 0
+    for i in range(65536):
+        let x = i*17+seed
+        var date = Date(x%128, x%12+1, x%31+1)
+        date.age = (date.age+date.day)%128
+        total += date.age+date.month*3+date.day
+    return total

@@ -1,0 +1,72 @@
+def bound(x: int) -> int:
+    if x < -1000000:
+        return -1000000
+    if x > 1000000:
+        return 1000000
+    return x
+
+def getcell(data: int[=262144], j: int) -> int:
+    if j < 0 or j >= 262144:
+        return 0
+    return data[j]
+
+def op_lag(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        if i < v:
+            out[i] = 0
+        else:
+            out[i] = getcell(data,i-v)
+    return 0
+
+def op_lead(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        if i+v >= n:
+            out[i] = 0
+        else:
+            out[i] = getcell(data,i+v)
+    return 0
+
+def op_delta(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        if i < v:
+            out[i] = 0
+        else:
+            out[i] = bound(data[i]-getcell(data,i-v))
+    return 0
+
+def op_pct(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        var result = 0
+        if i >= v:
+            let old = getcell(data,i-v)
+            if old != 0:
+                result = bound((data[i]-old)*10000/old)
+        out[i] = result
+    return 0
+
+def op_change(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        if i < v:
+            out[i] = 0
+        else:
+            let old = getcell(data,i-v)
+            var direction = 0
+            if data[i] < old:
+                direction = -1
+            if data[i] > old:
+                direction = 1
+            out[i] = direction
+    return 0
+
+def op_accel(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        if i < 2*v:
+            out[i] = 0
+        else:
+            let prior = getcell(data,i-v)
+            let start = getcell(data,i-2*v)
+            out[i] = bound(data[i]-2*prior+start)
+    return 0
+
+def entry() -> int:
+    return 0

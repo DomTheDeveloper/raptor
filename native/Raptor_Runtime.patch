@@ -1,0 +1,310 @@
+--- a/raptor/verified/Makefile
++++ b/raptor/verified/Makefile
+@@ -26,10 +26,13 @@
+ 
+ .PHONY: pipelines
+ pipelines: kernel io/sql.o io/av.o io/gz.o io/members.o io/fastgz.o io/sqlite3.o
++# Compact control path. The compression loop remains in libdeflate.
++io/fastgz.o: IO_OPT = -Os
++IO_OPT = -O3
+ io/%.o: io/%.c io/contract.h io/avprefix.h
+-	$(CC) -std=gnu11 -O3 -march=native -fPIC -fwrapv -Wall -Wextra -ffunction-sections -fdata-sections -I../../upstream -c $< -o $@
++	$(CC) -std=gnu11 $(IO_OPT) -march=native -fPIC -fwrapv -Wall -Wextra -ffunction-sections -fdata-sections -I../../upstream -c $< -o $@
+ io/sqlite3.o: ../../upstream/sqlite3.c
+-	$(CC) -O3 -march=native -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION -fPIC -c $< -o $@
++	$(CC) -Os -ffunction-sections -fdata-sections -march=native -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION -fPIC -c $< -o $@
+ 
+ io/members.o io/gz.o: io/gzinput.h
+ 
+@@ -44,3 +47,4 @@
+ 	python3 io/prepare.py $@ $(CC) $(LIBS)
+ io/av.o: io/png.h io/inflate.h
+ io/fastgz.o: io/inflate.h io/block.h io/gz.c io/gzinput.h
++io/sql.o: io/scan.h
+--- a/raptor/verified/io/av.c
++++ b/raptor/verified/io/av.c
+@@ -49,10 +49,10 @@
+     return 0;
+ }
+ #include "png.h"
+-int main(int argc,char**argv){
+-    if(argc!=2||avformat_version()>>16!=61||avcodec_version()>>16!=61||avutil_version()>>16!=59)return 2;
+-    int fd=open(argv[1],O_RDONLY|O_NONBLOCK|O_CLOEXEC);struct stat st;
+-    if(fd<0||fstat(fd,&st)||!S_ISREG(st.st_mode))return 2;
++static int process_video(const char *path){
++    int fd=open(path,O_RDONLY|O_NONBLOCK|O_CLOEXEC);struct stat st;
++    if(fd<0)return 2;
++    if(fstat(fd,&st)||!S_ISREG(st.st_mode)){close(fd);return 2;}
+     char file[64];snprintf(file,sizeof(file),"/proc/self/fd/%d",fd);
+     Format *fmt=NULL;const Codec *codec=NULL;Decoder*dec=NULL;
+     Packet*packet=av_packet_alloc();Frame *frames[2]={av_frame_alloc(),av_frame_alloc()};
+@@ -112,3 +112,16 @@
+     if(result)fprintf(stderr,"invalid or incomplete gray8 PNG stream\n");
+     return result;
+ }
++
++// Explicit batch mode keeps FFmpeg loaded across independent jobs. Each
++// output is a complete framehash document and ordinals restart per file.
++int main(int argc,char **argv){
++    if(avformat_version()>>16!=61||avcodec_version()>>16!=61||avutil_version()>>16!=59)return 2;
++    if(argc==2)return process_video(argv[1]);
++    if(argc<3||strcmp(argv[1],"--batch"))return 2;
++    for(int i=2;i<argc;++i){
++        int rc=process_video(argv[i]);
++        if(rc)return rc;
++    }
++    return 0;
++}
+--- a/raptor/verified/io/avprefix.h
++++ b/raptor/verified/io/avprefix.h
+@@ -31,6 +31,7 @@
+ void av_frame_unref(Frame*);
+ int av_frame_make_writable(Frame*);
+ Packet* av_packet_alloc(void);
++int av_packet_make_writable(Packet*);
+ void av_packet_free(Packet**);
+ void av_packet_unref(Packet*);
+ #define AV_END (-541478725)
+--- a/raptor/verified/io/gzinput.h
++++ b/raptor/verified/io/gzinput.h
+@@ -5,7 +5,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #define cfg raptor_schedule
+-#define CAP 65536
++#define CAP 8192
+ struct Stream {z_stream in,out;FILE*file;U src[CAP],dst[CAP];int end;};
+ // Exactly n decompressed bytes, or clean EOF before the start of a record.
+ // Refuse raw passthrough, truncated streams, partial records and trailing junk.
+--- a/raptor/verified/io/png.h
++++ b/raptor/verified/io/png.h
+@@ -24,7 +24,7 @@
+ // No digest is published before every packet has passed.
+ struct Scratch {
+     struct libdeflate_decompressor *dec;
+-    U *packed,*rows[2];
++    U *rows[2];
+ };
+ static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
+     const unsigned w=cfg.first,h=cfg.second,stride=w+1;
+@@ -44,7 +44,9 @@
+             header=1;
+         }else if(!memcmp(p+4,"IDAT",4)){
+             if(!len||used+len>raw)return 0;
+-            memcpy(s->packed+used,data,len);used+=len;
++            // A writable packet owns its bytes. The packed prefix ends
++            // before the next chunk, but can overlap this payload.
++            memmove(v.data+used,data,len);used+=len;
+         }else if(!memcmp(p+4,"pHYs",4)){
+             if(phys++||used||len!=9||data[8]>1)return 0;
+         }else if(!memcmp(p+4,"IEND",4)){
+@@ -55,7 +57,7 @@
+     }
+     U *out=s->rows[slot];
+     size_t read=0,written=0;
+-    if(!done||libdeflate_zlib_decompress_ex(s->dec,s->packed,used,out,raw,&read,&written)||
++    if(!done||libdeflate_zlib_decompress_ex(s->dec,v.data,used,out,raw,&read,&written)||
+        read!=used||written!=raw)return 0;
+     for(unsigned y=0;y<h;y++){
+         U *row=out+(size_t)y*stride;
+@@ -80,15 +82,17 @@
+     const unsigned stride=cfg.first+1;
+     const size_t raw=(size_t)stride*cfg.second;
+     if(raw<65536||raw>(1<<24)||getenv("RAPTOR_SMALL"))return 0;
+-    struct Scratch s={libdeflate_alloc_decompressor(),malloc(raw),{malloc(raw),malloc(raw)}};
++    struct Scratch s={libdeflate_alloc_decompressor(),{malloc(raw),malloc(raw)}};
+     unsigned count=0,answer=0;
+-    if(!s.dec||!s.packed||!s.rows[0]||!s.rows[1])goto done;
++    if(!s.dec||!s.rows[0]||!s.rows[1])goto done;
+     for(;;){
+         int rc=av_read_frame(fmt,packet);
+         if(rc==AV_END){if(count&&!(count&1))answer=count;break;}
+         if(rc<0)break;
+         struct PacketInfo info;memcpy(&info,packet,sizeof info);
+         if(info.index!=idx){av_packet_unref(packet);continue;}
++        if(av_packet_make_writable(packet)<0)break;
++        memcpy(&info,packet,sizeof info);
+         if(count>=LIMIT||!gray_packet(&s,info,count&1))break;
+         av_packet_unref(packet);
+         if(++count%2==0){
+@@ -103,6 +107,6 @@
+ done:
+     av_packet_unref(packet);
+     if(s.dec)libdeflate_free_decompressor(s.dec);
+-    free(s.packed);free(s.rows[0]);free(s.rows[1]);
++    free(s.rows[0]);free(s.rows[1]);
+     return answer;
+ }
+--- a/raptor/verified/io/prepare.py
++++ b/raptor/verified/io/prepare.py
+@@ -6,7 +6,7 @@
+ with tempfile.TemporaryDirectory(dir=out.parent) as d:
+     body = 'raptor_fold' if name == 'sql' else 'raptor_inplace'
+     exe = p(d) / 'layout'
+-    subprocess.run([sys.argv[2], '-DBODY='+body, '-Wl,--gc-sections,--build-id=none',
++    subprocess.run([sys.argv[2], '-DBODY='+body, '-Wl,--gc-sections,--build-id=none,--rosegment,-z,nosectionheader,-z,pack-relative-relocs',
+                     '-s', 'io/'+name+'.o', 'io/slots.S', *sys.argv[3:], '-o', exe], check=True)
+     data = exe.read_bytes()
+     assert data[:6] == b'\x7fELF\x02\x01'
+--- a/raptor/verified/io/sql.c
++++ b/raptor/verified/io/sql.c
+@@ -3,6 +3,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <inttypes.h>
++#include "scan.h"
+ #define cfg raptor_schedule
+ struct Group {int64_t sum,rows;unsigned id;};
+ static int compare(const void *a,const void *b){
+@@ -21,6 +22,7 @@
+     if(!getenv("RAPTOR_SMALL")&&sqlite3_exec(db,"PRAGMA mmap_size=134217728",NULL,NULL,NULL)!=SQLITE_OK)goto done;
+     if(sqlite3_prepare_v2(db,cfg.query,-1,&q,NULL)!=SQLITE_OK)goto done;
+     int rc;
++    struct Window window={.budget=getenv("RAPTOR_SMALL")?0:SCAN_LIMIT};
+     while((rc=sqlite3_step(q))==SQLITE_ROW){
+         if(sqlite3_column_type(q,0)!=SQLITE_INTEGER||
+            sqlite3_column_type(q,1)!=SQLITE_BLOB||sqlite3_column_type(q,2)!=SQLITE_BLOB)goto done;
+@@ -34,6 +36,7 @@
+         struct Group *g=&groups[key];
+         if(delta<0||g->rows==INT64_MAX||g->sum>INT64_MAX-delta)goto done;
+         g->sum+=delta;g->rows++;g->id=(unsigned)key;
++        trim_scan(db,&window,2u*(unsigned)n);
+     }
+     if(rc!=SQLITE_DONE)goto done;
+     unsigned used=0;
+--- a/raptor/verified/kernel.cpp
++++ b/raptor/verified/kernel.cpp
+@@ -28,6 +28,7 @@
+ struct Plan {
+     enum Mode { Map, InPlace, Fold } mode=Map;
+     int loops=1,spans=0;
++    unsigned vectorStep=0;  // Private pipeline entry only.
+     // The two programs are interned in one SSA graph. Only commutative
+     // operations may swap arguments. Slots 0 and 1 hold the input bytes.
+     vector<array<int,3>> nodes;
+@@ -187,9 +188,17 @@
+                     flow.schedule.reverse=desired;
+                 }
+             }
++            // Video dispatches whole rows. Compression passes whole planes
++            // or full tiles followed by a remainder. Their common divisor
++            // proves the SIMD block size even for the final call.
++            if(plan.mode==Plan::InPlace){
++                unsigned lengths=flow.schedule.first|flow.schedule.tile;
++                if(!(lengths%128))plan.vectorStep=128;
++                else if(!(lengths%64))plan.vectorStep=64;
++            }
+             if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
+-            fprintf(stderr,"fused %s %s loops=%d->1 tile=%u scratch=%d->0\n",flow.adapter.c_str(),
+-                    flow.fn.c_str(),plan.loops,flow.schedule.tile,plan.spans*262144);
++            fprintf(stderr,"fused %s %s loops=%d->1 tile=%u scratch=%d->0 step=%u\n",flow.adapter.c_str(),
++                    flow.fn.c_str(),plan.loops,flow.schedule.tile,plan.spans*262144,plan.vectorStep);
+             return 0;
+         }
+         Cache cache(root,source);
+--- a/raptor/verified/kernel_elf.h
++++ b/raptor/verified/kernel_elf.h
+@@ -9,9 +9,14 @@
+         int d=(dest<0?int(code.size()):dest)-j;
+         memcpy(code.data()+j-4,&d,4);
+     }
+-    void vectorBody(const Plan& p,bool mask){
++    void vectorBody(const Plan& p,bool mask,bool next=false){
+         int load=mask?0xc9:0x48,store=mask?0x49:0x48;
+-        emit({0x62,0xf1,0x7f,load,0x6f,0x04,0x07,0x62,0xf1,0x7f,load,0x6f,0x0c,0x06});
++        // EVEX compressed disp8 is in 64-byte units for these vector moves.
++        int mod=next?0x40:0;
++        for(int j=0;j<2;j++){
++            emit({0x62,0xf1,0x7f,load,0x6f,mod+4+8*j,7-j});
++            if(next)emit({1});
++        }
+         int reg=2;
+         static const int op[]={0xda,0xde,0xe0,0xdc,0xd8,0xdb,0xeb,0xef,0xfc,0xf8};
+         for(auto [k,a,b]:p.nodes){
+@@ -27,7 +32,10 @@
+             emit({0x62,0x51,0xb5,0x48,0xd4,0xc8}); // vpaddq
+         }else{
+             int base=p.mode==Plan::Map?2:7;
+-            for(int j=0;j<2;j++)emit({0x62,0xf1,0x7f,store,0x7f,4+8*p.result[j],base-j});
++            for(int j=0;j<2;j++){
++                emit({0x62,0xf1,0x7f,store,0x7f,mod+4+8*p.result[j],base-j});
++                if(next)emit({1});
++            }
+         }
+     }
+     string run(const Plan& p){
+@@ -53,6 +61,27 @@
+                       0x4f,0x8d,0x4c,1,0xff,0x4d,0x39,0xd1});
+                 fail.push_back(branch(0x82));
+             }
++        }
++        if(p.vectorStep){
++            // Retain null, length, alias and divisibility checks. The
++            // unrestricted kernel and irregular tails use the general loop.
++            need(p.mode==Plan::InPlace&&(p.vectorStep==64||p.vectorStep==128),"bad vector step");
++            emit({0xf6,0xc2,int(p.vectorStep-1)}); // test dl,step-1
++            fail.push_back(branch(0x85));
++            emit({0x31,0xc0});
++            while(code.size()%32)emit({0x90});
++            int start=code.size();
++            vectorBody(p,false);
++            if(p.vectorStep==128){
++                vectorBody(p,false,true);
++                emit({0x48,0x83,0xe8,0x80}); // sub rax,-128
++            }else emit({0x48,0x83,0xc0,64});
++            emit({0x4c,0x39,0xc0}); // cmp rax,r8
++            bind(branch(0x85),start);
++            emit({0xc5,0xf8,0x77,0x31,0xc0,0xc3});
++            for(int j:fail)bind(j);
++            emit({0x48,0xc7,0xc0,255,255,255,255,0xc3});
++            return code;
+         }
+         emit({0x31,0xc0,0x49,0x83,0xf8,0x40});
+         int tail=branch(0x82),loop=code.size();
+--- /dev/null
++++ b/raptor/verified/io/scan.h
+@@ -0,0 +1,44 @@
++#pragma once
++#include <sys/mman.h>
++#include <unistd.h>
++// Advisory eviction only on SQLite's built-in read-only Unix file mapping.
++// Acquire and release a fresh VFS reference within the current step. No
++// mapping pointer survives across steps, re-preparation, or transaction end.
++#ifndef SCAN_LIMIT
++#define SCAN_LIMIT (4u*1024*1024)
++#endif
++#define MAP_CAP (128*1024*1024)
++struct Window {
++    sqlite3_file *file;
++    int bytes;
++    unsigned budget;
++};
++static void trim_scan(sqlite3 *db,struct Window *s,unsigned bytes){
++    if(!s->budget)return;
++    if(bytes<s->budget){s->budget-=bytes;return;}
++    s->budget=0;
++    if(!s->file){
++        sqlite3_vfs *v=NULL;
++        sqlite3_file *f=NULL;
++        sqlite3_int64 n=0;
++        if(sqlite3_db_readonly(db,"main")!=1||
++           sqlite3_file_control(db,"main",SQLITE_FCNTL_VFS_POINTER,&v)!=SQLITE_OK||
++           !v||v!=sqlite3_vfs_find("unix")||
++           sqlite3_file_control(db,"main",SQLITE_FCNTL_FILE_POINTER,&f)!=SQLITE_OK||
++           !f||!f->pMethods||f->pMethods->iVersion<3||
++           !f->pMethods->xFetch||!f->pMethods->xUnfetch||
++           f->pMethods->xFileSize(f,&n)!=SQLITE_OK||n<=SCAN_LIMIT)return;
++        // Leave the final page to the pager (unixFetch requires EOF padding).
++        long page=sysconf(_SC_PAGESIZE);
++        if(page<=0||page>65536)return;
++        if(n>MAP_CAP)n=MAP_CAP;
++        s->bytes=(int)((n-page)/page*page);
++        if(s->bytes<=0)return;
++        s->file=f;
++    }
++    void *base=NULL;
++    const sqlite3_io_methods *io=s->file->pMethods;
++    if(io->xFetch(s->file,0,s->bytes,&base)!=SQLITE_OK||!base)return;
++    int rc=madvise(base,s->bytes,MADV_DONTNEED);
++    if(io->xUnfetch(s->file,0,base)==SQLITE_OK&&!rc)s->budget=SCAN_LIMIT;
++}

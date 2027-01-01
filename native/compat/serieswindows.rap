@@ -1,0 +1,96 @@
+def bound(x: int) -> int:
+    if x < -1000000:
+        return -1000000
+    if x > 1000000:
+        return 1000000
+    return x
+
+def getcell(data: int[=262144], j: int) -> int:
+    if j < 0 or j >= 262144:
+        return 0
+    return data[j]
+
+def mag(x: int) -> int:
+    if x < 0:
+        return -x
+    return x
+
+def op_rolling(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var total = 0
+    for i in range(n):
+        total += data[i]
+        if i >= v:
+            total -= getcell(data,i-v)
+        let divisor = min(v,i+1)
+        if divisor < 1:
+            return -1
+        out[i] = total/divisor
+    return 0
+
+def op_absmean(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var total = 0
+    for i in range(n):
+        total += mag(data[i])
+        if i >= v:
+            total -= mag(getcell(data,i-v))
+        let divisor = min(v,i+1)
+        if divisor < 1:
+            return -1
+        out[i] = total/divisor
+    return 0
+
+def op_positive(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var total = 0
+    for i in range(n):
+        total += max(0,data[i])
+        if i >= v:
+            total -= max(0,getcell(data,i-v))
+        let divisor = min(v,i+1)
+        if divisor < 1:
+            return -1
+        out[i] = total/divisor
+    return 0
+
+def op_variance(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var total = 0
+    var sq = 0
+    for i in range(n):
+        let x = data[i]
+        total += x
+        sq += x*x
+        if i >= v:
+            let drop = getcell(data,i-v)
+            total -= drop
+            sq -= drop*drop
+        let divisor = min(v,i+1)
+        if divisor < 1:
+            return -1
+        let center = total/divisor
+        out[i] = bound((sq-2*center*total+center*center*divisor)/divisor)
+    return 0
+
+def op_countpos(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var count = 0
+    for i in range(n):
+        if data[i] > 0:
+            count += 1
+        if i >= v:
+            if getcell(data,i-v) > 0:
+                count -= 1
+        out[i] = count
+    return 0
+
+def op_detrend(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var total = 0
+    for i in range(n):
+        total += data[i]
+        if i >= v:
+            total -= getcell(data,i-v)
+        let width = min(v,i+1)
+        if width < 1:
+            return -1
+        out[i] = bound(data[i]-total/width)
+    return 0
+
+def entry() -> int:
+    return 0

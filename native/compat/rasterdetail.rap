@@ -1,0 +1,88 @@
+def bound(x: int) -> int:
+    if x < 0:
+        return 0
+    if x > 255:
+        return 255
+    return x
+
+def getcell(data: int[=262144], j: int) -> int:
+    if j < 0 or j >= 262144:
+        return 0
+    return data[j]
+
+def mag(x: int) -> int:
+    if x < 0:
+        return -x
+    return x
+
+def op_stretch(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var low = 255
+    var high = 0
+    for i in range(n):
+        if data[i] < low:
+            low = data[i]
+        if data[i] > high:
+            high = data[i]
+    for i in range(n):
+        let span = high-low
+        if span > 0:
+            out[i] = (data[i]-low)*255/span
+        else:
+            out[i] = data[i]
+    return 0
+
+def op_equalize(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var hist: int[=256] = 0
+    for i in range(n):
+        let x = data[i]
+        if x < 0 or x >= 256:
+            return -1
+        hist[x] += 1
+    var total = 0
+    for j in range(256):
+        total += hist[j]
+        hist[j] = total*255/n
+    for i in range(n):
+        let x = data[i]
+        if x < 0 or x >= 256:
+            return -1
+        out[i] = hist[x]
+    return 0
+
+def op_emboss(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let x = i%w
+        if x == 0 or i < w:
+            out[i] = 128
+        else:
+            out[i] = bound(128+data[i]-getcell(data,i-w-1))
+    return 0
+
+def op_laplace(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let x = i%w
+        if x == 0 or x+1 == w or i < w or i+w >= n:
+            out[i] = 0
+        else:
+            let lr = getcell(data,i-1)+getcell(data,i+1)
+            let tb = getcell(data,i-w)+getcell(data,i+w)
+            out[i] = bound(mag(4*data[i]-lr-tb))
+    return 0
+
+def op_sobel(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        let x = i%w
+        if x == 0 or x+1 == w or i < w or i+w >= n:
+            out[i] = 0
+        else:
+            let tl = getcell(data,i-w-1)
+            let tr = getcell(data,i-w+1)
+            let bl = getcell(data,i+w-1)
+            let br = getcell(data,i+w+1)
+            let dx = tr+br-tl-bl+2*(getcell(data,i+1)-getcell(data,i-1))
+            let dy = bl+br-tl-tr+2*(getcell(data,i+w)-getcell(data,i-w))
+            out[i] = bound((mag(dx)+mag(dy))/4)
+    return 0
+
+def entry() -> int:
+    return 0

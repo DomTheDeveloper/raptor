@@ -1,0 +1,19 @@
+def midpoint(x: int[0..255], y: int[0..255]) -> int[0..255]:
+    return (x+y+1)/2
+
+def low(x: int[0..255], y: int[0..255]) -> int[0..255]:
+    return midpoint(min(x,y),midpoint(x,y))
+
+def high(x: int[0..255], y: int[0..255]) -> int[0..255]:
+    return midpoint(max(x,y),midpoint(x,y))
+
+def feature(a: u8[=262144], b: u8[=262144], lo: u8[=262144], hi: u8[=262144], n: int[1..262144]) -> int:
+    for i in range(n):
+        let x = a[i]
+        let y = b[i]
+        lo[i] = low(x,y)
+        hi[i] = high(x,y)
+    return 0
+
+def entry() -> int:
+    return 0

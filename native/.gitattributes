@@ -1,0 +1,5 @@
+# Retain upstream and release bytes for reproducible builds and patches.
+upstream/** -text -diff
+raptor/** -text whitespace=-blank-at-eof
+raptor/quickjs/** -text -whitespace
+Raptor_Runtime.patch -text -whitespace

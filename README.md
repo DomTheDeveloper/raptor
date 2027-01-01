@@ -58,6 +58,10 @@ The two runs print `20` and `8333333332500000000`. The final command rebuilds th
 
 Look for `polynomial-jump` in the plan. The second example filters positive readings, adds one to each and sums their squares, giving `34`. The last command runs the quick checks. If a ZIP extractor dropped executable permissions, run `chmod +x raptor check.sh certified/src/raptor comparison/code/raptor comparison/code/src/link.sh` first.
 
+## Native pipelines
+
+The [native pipeline compiler](native/README.md) builds checked byte transforms for SQLite scans, FFmpeg video processing and gzip streams. It has a separate Linux x86-64 build with AVX-512 requirements. See the [programs](native/programs/) and [runtime measurements](native/Raptor_Runtime.csv). The standard CLI above keeps its existing prerequisites.
+
 ## Try the examples
 
 Start with the [source code tour](examples/tour/README.md). Each example includes inputs, the expected answer and a short explanation. Run any of these from the repository root.

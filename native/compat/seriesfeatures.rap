@@ -1,0 +1,88 @@
+def bound(x: int) -> int:
+    if x < -1000000:
+        return -1000000
+    if x > 1000000:
+        return 1000000
+    return x
+
+def op_scale(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var low = 1000000
+    var high = -1000000
+    for i in range(n):
+        low = min(low,data[i])
+        high = max(high,data[i])
+    let span = high-low
+    for i in range(n):
+        if span > 0:
+            out[i] = (data[i]-low)*v/span
+        else:
+            out[i] = 0
+    return 0
+
+def op_forwardfill(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var last = 0
+    for i in range(n):
+        if data[i] != v:
+            last = data[i]
+        out[i] = last
+    return 0
+
+def op_bucket(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        if v <= 0:
+            return -1
+        let x = data[i]
+        var result = x/v
+        if x < 0 and x%v != 0:
+            result -= 1
+        out[i] = result
+    return 0
+
+def op_cross(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var prev = 0
+    for i in range(n):
+        var direction = 0
+        if i > 0:
+            if prev < v and data[i] >= v:
+                direction = 1
+            if prev >= v and data[i] < v:
+                direction = -1
+        out[i] = direction
+        prev = data[i]
+    return 0
+
+def op_streak(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var length = 0
+    for i in range(n):
+        if data[i] > v:
+            length += 1
+        else:
+            length = 0
+        out[i] = length
+    return 0
+
+def op_hysteresis(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var state = 0
+    for i in range(n):
+        if data[i] > v:
+            state = 1
+        if data[i] < -v:
+            state = -1
+        out[i] = state
+    return 0
+
+def op_cusum(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var up = 0
+    var down = 0
+    for i in range(n):
+        let x = data[i]
+        up = max(0,up+x-v)
+        down = min(0,down+x+v)
+        if up > -down:
+            out[i] = bound(up)
+        else:
+            out[i] = bound(down)
+    return 0
+
+def entry() -> int:
+    return 0

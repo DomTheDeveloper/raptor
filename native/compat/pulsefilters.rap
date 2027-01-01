@@ -1,0 +1,82 @@
+def bound(x: int) -> int:
+    if x < -32768:
+        return -32768
+    if x > 32767:
+        return 32767
+    return x
+
+def getcell(data: int[=262144], j: int) -> int:
+    if j < 0 or j >= 262144:
+        return 0
+    return data[j]
+
+def mag(x: int) -> int:
+    if x < 0:
+        return -x
+    return x
+
+def op_lowpass(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var state = 0
+    for i in range(n):
+        state += (data[i]-state)*v/1000
+        out[i] = bound(state)
+    return 0
+
+def op_highpass(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var state = 0
+    for i in range(n):
+        state += (data[i]-state)*v/1000
+        out[i] = bound(data[i]-state)
+    return 0
+
+def op_dcblock(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var prev = 0
+    var state = 0
+    for i in range(n):
+        let x = data[i]
+        state = x-prev+state*995/1000
+        prev = x
+        out[i] = bound(state)
+    return 0
+
+def op_treble(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var prev = 0
+    for i in range(n):
+        let x = data[i]
+        out[i] = bound(x+(x-prev)*v/100)
+        prev = x
+    return 0
+
+def op_bass(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var state = 0
+    for i in range(n):
+        state += (data[i]-state)/16
+        out[i] = bound(data[i]+state*v/100)
+    return 0
+
+def op_smooth(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var last = 0
+    var prev = 0
+    for i in range(n):
+        let x = data[i]
+        out[i] = (x+2*last+prev)/4
+        prev = last
+        last = x
+    return 0
+
+def op_declick(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    for i in range(n):
+        if i == 0 or i+1 == n:
+            out[i] = data[i]
+        else:
+            let l = getcell(data,i-1)
+            let r = getcell(data,i+1)
+            let x = data[i]
+            if mag(x-l) > v and mag(x-r) > v and mag(l-r) < v:
+                out[i] = (l+r)/2
+            else:
+                out[i] = x
+    return 0
+
+def entry() -> int:
+    return 0

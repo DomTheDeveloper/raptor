@@ -1,0 +1,50 @@
+CXX ?= g++
+CC = gcc
+CXXFLAGS ?= -std=c++17 -Oz --param=ggc-min-expand=10 --param=ggc-min-heapsize=16384 -DNDEBUG -Wall -Wextra -pipe
+CC1 := $(shell $(CC) -print-prog-name=cc1)
+ARCH := $(shell $(CC) -Q -march=native --help=target | awk '$$1=="-march="{print $$2}')
+TUNE := $(shell $(CC) -Q -march=native --help=target | awk '$$1=="-mtune="{print $$2}')
+RUNTIME = -ffreestanding -fPIE -fno-asynchronous-unwind-tables -fno-stack-protector -fno-tree-loop-distribute-patterns -ffunction-sections -fdata-sections -fno-builtin -fwrapv -march=native -ffp-contract=off
+PARTS = runtime/rt.o runtime/text.o runtime/vector.o $(patsubst %.c,runtime/%.o,$(wildcard tree.c reverse.c orbit.c))
+all: raptorc rt.o boot.o kernel
+kernel: kernel.cpp image.h pipeline.h io/contract.h fusion.h kernel_elf.h kernel_cache.h kernel_replay.h optimal.h optimal_index.h syntax.h
+	$(CXX) -std=c++17 -O2 -Wall -Wextra -s kernel.cpp -lcrypto -o kernel
+raptorc: compiler.cpp wide.h syntax.h reduce.h direct.h rows.h Makefile $(wildcard lanes.h tree.h textopt.h bytescan.h stream.h optimal.h optimal_index.h reverse.h orbit.h)
+	$(CXX) $(CXXFLAGS) -DRAPTOR_CC1='"$(CC1)"' -DRAPTOR_ARCH='"-march=$(ARCH)"' -DRAPTOR_TUNE='"-mtune=$(TUNE)"' -ffunction-sections -fdata-sections -Wl,--gc-sections -static-libstdc++ -static-libgcc compiler.cpp -o raptorc.next
+	strip --strip-all raptorc.next
+	mv -f raptorc.next raptorc
+runtime/%.o: %.c rt.h
+	mkdir -p runtime
+	$(CC) -O3 $(RUNTIME) -c $< -o $@
+rt.o: $(PARTS)
+	ld -r $^ -o $@
+boot.o: boot.s
+	as --64 $< -o $@
+clean:
+	rm -f io/*.rti io/*.o kernel raptorc raptorc.next rt.o boot.o $(PARTS)
+.PHONY: clean all
+
+.PHONY: pipelines
+pipelines: kernel io/sql.o io/av.o io/gz.o io/members.o io/fastgz.o io/sqlite3.o
+# Compact control path. The compression loop remains in libdeflate.
+io/fastgz.o: IO_OPT = -Os
+IO_OPT = -O3
+io/%.o: io/%.c io/contract.h io/avprefix.h
+	$(CC) -std=gnu11 $(IO_OPT) -march=native -fPIC -fwrapv -Wall -Wextra -ffunction-sections -fdata-sections -I../../upstream -c $< -o $@
+io/sqlite3.o: ../../upstream/sqlite3.c
+	$(CC) -Os -ffunction-sections -fdata-sections -march=native -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION -fPIC -c $< -o $@
+
+io/members.o io/gz.o: io/gzinput.h
+
+.PHONY: images
+images: pipelines io/sql.rti io/av.rti io/gz.rti io/members.rti io/fastgz.rti
+io/sql.rti: io/sqlite3.o
+io/sql.rti: LIBS = io/sqlite3.o -lm -ldl -pthread
+io/av.rti: LIBS = -l:libavformat.so.61 -l:libavcodec.so.61 -l:libavutil.so.59 -lcrypto -l:libdeflate.so.0
+io/gz.rti: LIBS = -lz
+io/fastgz.rti io/members.rti: LIBS = -lz -l:libdeflate.so.0
+io/%.rti: io/%.o io/slots.S io/prepare.py Makefile
+	python3 io/prepare.py $@ $(CC) $(LIBS)
+io/av.o: io/png.h io/inflate.h
+io/fastgz.o: io/inflate.h io/block.h io/gz.c io/gzinput.h
+io/sql.o: io/scan.h

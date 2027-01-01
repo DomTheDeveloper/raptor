@@ -1,0 +1,67 @@
+def bound(x: int) -> int:
+    if x < -32768:
+        return -32768
+    if x > 32767:
+        return 32767
+    return x
+
+def mag(x: int) -> int:
+    if x < 0:
+        return -x
+    return x
+
+def op_envelope(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var state = 0
+    for i in range(n):
+        let x = mag(data[i])
+        if x > state:
+            state = x
+        else:
+            state = max(0,state-v)
+        out[i] = bound(state)
+    return 0
+
+def op_slew(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var state = 0
+    for i in range(n):
+        let delta = data[i]-state
+        state += min(v,max(-v,delta))
+        out[i] = state
+    return 0
+
+def op_limiter(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var peak = 0
+    for i in range(n):
+        let x = mag(data[i])
+        if x > peak:
+            peak = x
+        else:
+            peak = max(x,peak-10)
+        if peak > v and peak > 0:
+            out[i] = data[i]*v/peak
+        else:
+            out[i] = data[i]
+    return 0
+
+def op_normalize(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var peak = 0
+    for i in range(n):
+        peak = max(peak,mag(data[i]))
+    for i in range(n):
+        if peak > 0:
+            out[i] = data[i]*v/peak
+        else:
+            out[i] = 0
+    return 0
+
+def op_center(data: int[=262144], out: int[=262144], n: int[1..262144], w: int[1..262144], v: int) -> int:
+    var total = 0
+    for i in range(n):
+        total += data[i]
+    let mean = total/n
+    for i in range(n):
+        out[i] = bound(data[i]-mean)
+    return 0
+
+def entry() -> int:
+    return 0
