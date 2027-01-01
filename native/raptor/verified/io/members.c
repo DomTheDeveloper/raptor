@@ -1,12 +1,5 @@
 #define _GNU_SOURCE
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wsign-compare"
-#pragma GCC diagnostic ignored "-Wunused-parameter"
-#include "../../../upstream/deflate/lib/lib_common.h"
-#define libdeflate_decompressor rp_decoder
-#include "../../../upstream/deflate/lib/decoder.h"
-#undef libdeflate_decompressor
-#pragma GCC diagnostic pop
+#include "private_decoder.h"
 #include "gzinput.h"
 #include "block.h"
 #include "parallel.h"
@@ -18,7 +11,7 @@ struct Batch {
     atomic_uint next;
     unsigned count;
     sem_t *ready;
-    atomic_int cancelled;
+    atomic_int cancelled,verified;
     U *data,*out;
     size_t cap;
     atomic_size_t lengths[256];
@@ -66,7 +59,7 @@ static void compress_batch(void *arg){
         atomic_store_explicit(&b->lengths[id],m->len,memory_order_release);
         // A ready prefix can drain while other threads encode. Never
         // wait for the writer on a worker. A final drain follows the joins.
-        if(!b->ready&&(cfg.policy&RP_BATCH)&&!pthread_mutex_trylock(&b->writer)){
+        if((!b->ready||atomic_load(&b->verified))&&(cfg.policy&RP_BATCH)&&!pthread_mutex_trylock(&b->writer)){
             drain_ready(b);
             pthread_mutex_unlock(&b->writer);
         }

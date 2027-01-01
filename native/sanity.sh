@@ -20,7 +20,7 @@ for i in 2 3 4 5; do
         adapter=fastgz
         inputs=(work/input.gz work/fresh.gz)
         libs=(-lz -l:libdeflate.so.0)
-        if [[ "$i" == 3 ]]; then app=gzip; adapter=gz; libs=(-DHAVE_HIDDEN upstream/zlib/{zutil,trees,deflate}.c -lz); fi
+        if [[ "$i" == 3 ]]; then app=gzip; adapter=strict; libs=(-DHAVE_HIDDEN upstream/zlib/{zutil,trees}.c -lz); fi
         if [[ "$i" == 4 ]]; then app=members; adapter=members; fi
     fi
     gcc "${flags[@]}" -DAPP=$i labs/manual.c raptor/verified/io/$adapter.c "${libs[@]}" -o work/safe
@@ -34,6 +34,11 @@ for i in 2 3 4 5; do
     work/serial "${inputs[-1]}" >work/serial.out
     cmp work/safe.out work/serial.out
     echo PASS "$app" failed thread launch
+    for k in 1 2 3; do
+        RAPTOR_TEST_FAIL_AT=$k timeout 30 work/serial "${inputs[0]}" >work/serial.out
+        "bin/$app-native" "${inputs[0]}" | cmp - work/serial.out
+    done
+    echo PASS "$app" selective worker launch failures
 done
 gcc "${flags[@]}" -Iupstream -DAPP=1 labs/manual.c raptor/verified/io/sql.c raptor/verified/io/sqlite3.o -lm -ldl -pthread -o work/safe
 for input in work/tiles.db work/fresh.db; do

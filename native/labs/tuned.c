@@ -8,8 +8,14 @@ static inline void pair(V a,V b,V *l,V *h){
 #if defined(APP) && (APP==5 || (APP==4 && !defined(PRIOR_MEMBERS)))
     V *t=l;l=h;h=t;
 #endif
+#ifdef UNORDERED_SUM
+    // PSADBW consumes the absolute difference. Either lane order works.
+    *l=AVG(a,middle);
+    *h=AVG(b,middle);
+#else
     *l=AVG(MINB(a,b),middle);
     *h=AVG(MAXB(a,b),middle);
+#endif
 }
 typedef unsigned long long Q __attribute__((vector_size(64)));
 #ifdef FOLD
@@ -38,6 +44,9 @@ long raptor_inplace(Byte*a,Byte*b,long n){
     return 0;
 #else
     long i=0;
+#ifdef UNORDERED_SUM
+    #pragma GCC unroll 4
+#endif
     for(;i+64<=n;i+=64){
         V x,y,l,h;
         __builtin_memcpy(&x,a+i,64);__builtin_memcpy(&y,b+i,64);

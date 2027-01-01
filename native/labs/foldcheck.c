@@ -29,5 +29,5 @@ int main(void){
     assert(raptor_fold(a,a,CAP)==0);
     assert(raptor_fold(a,b,0)==-1&&raptor_fold(a,b,CAP+1)==-1);
     assert(raptor_fold(NULL,b,32)==-1&&raptor_fold(a,NULL,256)==-1);
-    puts("PASS read-only reduction, 128 tail residues, guard edges and all byte pairs");
+    puts("PASS read-only reduction, 256 tail residues, guard edges and all byte pairs");
 }

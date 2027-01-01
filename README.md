@@ -60,7 +60,7 @@ Look for `polynomial-jump` in the plan. The second example filters positive read
 
 ## Native pipelines
 
-The [native pipeline compiler](native/README.md) builds checked byte transforms for SQLite scans, FFmpeg video processing and gzip streams. It has a separate Linux x86-64 build with AVX-512 requirements. See the [programs](native/programs/) and [execution-time comparisons](native/speed/lowering/results.md). The standard CLI above keeps its existing prerequisites.
+The [native pipeline compiler](native/README.md) builds checked byte transforms for SQLite scans, FFmpeg video processing and gzip streams. It has a separate Linux x86-64 build with AVX-512 requirements. See the [programs](native/programs/) and [execution-time comparisons](native/speed/stages/results.md). The standard CLI above keeps its existing prerequisites.
 
 ## Try the examples
 

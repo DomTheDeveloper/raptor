@@ -1,5 +1,6 @@
 #pragma once
 #include "parallel.h"
+#include "early.h"
 #include <stdatomic.h>
 enum { MAX_SEGMENTS=32 };
 
@@ -31,6 +32,8 @@ static void deflate_segment(void *arg){
 // One compressor per lane. A failed job leaves its used length at zero.
 struct Queue {
     atomic_uint next;
+    atomic_int cancelled;
+    sem_t *ready;
     unsigned count;
     struct Segment jobs[MAX_SEGMENTS];
 };
@@ -41,6 +44,10 @@ static void compress_segments(void *arg){
     for(;;){
         unsigned i=atomic_fetch_add_explicit(&q->next,1,memory_order_relaxed);
         if(i>=q->count)break;
+        if(q->ready){
+            acquire(q->ready+i);
+            if(atomic_load(&q->cancelled))break;
+        }
         q->jobs[i].compressor=c;
         deflate_segment(q->jobs+i);
     }
@@ -48,7 +55,7 @@ static void compress_segments(void *arg){
 }
 // Return zero on a speculative failure. The caller then restarts from
 // the original input descriptor. No transformed data is ever reused.
-static int split_stream(U *data,unsigned n,unsigned lanes){
+static int split_stream(U *data,unsigned n,unsigned lanes,const struct Early *e){
     struct Queue q={0};
     struct Worker workers[MAX_JOBS]={0};
     struct Segment *jobs=q.jobs;
@@ -61,6 +68,15 @@ static int split_stream(U *data,unsigned n,unsigned lanes){
         if(parts>MAX_SEGMENTS)parts=MAX_SEGMENTS;
     }
     q.count=parts;
+    sem_t ready[MAX_SEGMENTS];
+    struct Producer producer={.data=data,.count=parts,.ready=ready};
+    if(e){
+        for(unsigned i=0;i<parts;i++)if(sem_init(ready+i,0,0)){
+            while(i)sem_destroy(ready+--i);
+            return 0;
+        }
+        q.ready=ready;
+    }
     unsigned start=0;
     for(unsigned i=0;i<parts;i++){
         struct Segment *j=jobs+i;
@@ -68,16 +84,23 @@ static int split_stream(U *data,unsigned n,unsigned lanes){
         unsigned pairs=i+1==parts?count:(unsigned)(((uint64_t)count*(i+1)+limit/2)/limit);
         unsigned end=pairs*step;
         j->data=data+start;j->n=end-start;j->last=i+1==parts;
+        producer.ends[i]=end;
         start=end;
     }
-    for(unsigned i=0;i<lanes;i++){
-        if(i+1<lanes)launch(workers+i);
-        submit(workers+i,compress_segments,&q);
+    for(unsigned i=0;i+1<lanes;i++){
+        launch(workers+i);
+        if(workers[i].active)submit(workers+i,compress_segments,&q);
     }
-    for(unsigned i=0;i<lanes;i++)shutdown_worker(workers+i);
+    if(e){
+        if(!inflate_early(e,&producer))atomic_store(&q.cancelled,1);
+        for(unsigned i=producer.released;i<parts;i++)release_slot(ready+i);
+    }
+    if(!atomic_load(&q.cancelled))compress_segments(&q);
+    for(unsigned i=0;i+1<lanes;i++)shutdown_worker(workers+i);
+    if(e)for(unsigned i=0;i<parts;i++)sem_destroy(ready+i);
     int result=0;
     uint32_t trailer[2]={0,n};
-    unsigned valid=1;
+    unsigned valid=!atomic_load(&q.cancelled);
     for(unsigned i=0;i<parts;i++){
         struct Segment *j=jobs+i;
         if(!j->used)valid=0;

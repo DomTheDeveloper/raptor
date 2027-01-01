@@ -14,15 +14,23 @@
 #define JOIN_POLICY RP_JOIN
 #define RELEASE_POLICY RP_RELEASE
 #endif
+#if defined(FROZEN) || defined(PRE_JOIN) || defined(ORIGINAL)
+#define STAGE(x) 0
+#else
+#define STAGE(x) (x)
+#endif
 #if APP==1
 #define FOLD
+#if !defined(FROZEN) && !defined(ORIGINAL) && !defined(PRE_JOIN)
+#define UNORDERED_SUM
+#endif
 const struct Schedule raptor_schedule={16,0,0,1,"SELECT [batch],[a],[b] FROM [tiles]",ENABLE(RP_PARTITION)};
 #elif APP==2
-const struct Schedule raptor_schedule={3840,2160,261120,1,"",ENABLE(RP_REUSE)};
+const struct Schedule raptor_schedule={3840,2160,261120,1,"",ENABLE(RP_REUSE)|STAGE(RP_PLANES)};
 #elif APP==3
-const struct Schedule raptor_schedule={262144,1,65536,1,""};
+const struct Schedule raptor_schedule={262144,1,65536,1,"",STAGE(RP_TOKENS)};
 #elif APP==5
-const struct Schedule raptor_schedule={262144,1,65536,0,"",ENABLE(RP_BATCH)|JOIN_POLICY};
+const struct Schedule raptor_schedule={262144,1,65536,0,"",ENABLE(RP_BATCH)|JOIN_POLICY|STAGE(RP_RELEASE)};
 #elif APP==4
 #ifdef PRIOR_MEMBERS
 const struct Schedule raptor_schedule={262144,1,262144,1,""};

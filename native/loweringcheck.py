@@ -69,9 +69,40 @@ def compressions(d):
     print('PASS 12 varied gzip inputs, exact strict and member replay, single fast stream, bad trailers')
 
 
+def strict_boundaries(d):
+    # Compare to the host's zlib on both sides of the queue threshold.
+    # These include high entropy stored blocks and very long matches.
+    rng=random.Random(913753)
+    template=Path('programs/gzip.rap').read_text()
+    src=d/'strict.rap'
+    exe=d/'strict'
+    archive=d/'input.gz'
+    for i,width in enumerate((65535,65536,65537,131073,262143)):
+        program=template.replace('inflate gzip 262144','inflate gzip '+str(width))
+        if i%2:
+            program=program.replace('planes 1 0','planes 0 1')
+        src.write_text(program)
+        sp.run(['raptor/raptorc',src,'--pipeline',exe],check=True)
+        x=rng.randbytes(width)
+        y=rng.randbytes(width)
+        low=bytes((3*min(a,b)+max(a,b)+3)//4 for a,b in zip(x,y))
+        high=bytes((min(a,b)+3*max(a,b)+3)//4 for a,b in zip(x,y))
+        pair=high+low if i%2 else low+high
+        payload=(x+y)*3+bytes(4*width)
+        encoder=zlib.compressobj(1,zlib.DEFLATED,31)
+        expected=encoder.compress(pair*3+bytes(4*width))+encoder.flush()
+        cut=width+7
+        archive.write_bytes(gzip.compress(payload[:cut])+gzip.compress(payload[cut:]))
+        for workers in (1,2,3,4):
+            got=sp.check_output([exe,archive],env=dict(os.environ,RAPTOR_THREADS=str(workers)),timeout=30)
+            assert got==expected,(width,workers)
+    print('PASS strict output against system zlib at five queue boundaries, both orders and 1–4 lanes')
+
+
 if __name__=='__main__':
     if not __debug__:
         raise SystemExit('Python assertions required')
     with tempfile.TemporaryDirectory(dir='work') as folder:
         reduction(Path(folder))
         compressions(Path(folder))
+        strict_boundaries(Path(folder))

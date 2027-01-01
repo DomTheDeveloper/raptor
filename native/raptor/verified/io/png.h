@@ -80,7 +80,33 @@ static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
 #define LIMIT 256
 #include "parallel.h"
 #include "scratch.h"
+// Spare workers can decode independent input planes, then consume the
+// two independent digest streams after the checked transform barrier.
+struct PlaneTask {
+    struct Scratch scratch;
+    struct PacketInfo info;
+    U *hash;
+    int failed;
+};
+static void decode_plane(void *arg){
+    struct PlaneTask *t=arg;
+    t->failed=!gray_packet(&t->scratch,t->info,0);
+}
+static void hash_plane(void *arg){
+    struct PlaneTask *t=arg;
+    EVP_MD_CTX *md=EVP_MD_CTX_new();
+    t->failed=1;
+    if(!md||!EVP_DigestInit_ex(md,EVP_sha256(),NULL))goto done;
+    U *p=t->scratch.rows[0];
+    for(unsigned y=0;y<cfg.second;y++,p+=cfg.first+1)
+        if(!EVP_DigestUpdate(md,p+1,cfg.first))goto done;
+    unsigned len;
+    t->failed=!EVP_DigestFinal_ex(md,t->hash,&len)||len!=32;
+done:
+    EVP_MD_CTX_free(md);
+}
 struct DecodeJob {
+    struct Worker helper;
     struct Worker worker;
     struct Scratch scratch;
     Packet *input[2];
@@ -123,6 +149,27 @@ static void decode_pair(void *arg){
     int reuse=replay(j,info);
     if(reuse>0){j->failed=0;return;}
     j->failed=1;
+    if(j->helper.active){
+        struct PlaneTask a={.scratch=j->scratch,.info=info[0],.hash=j->hashes[cfg.reverse]};
+        struct PlaneTask b={.info=info[1],.hash=j->hashes[1-cfg.reverse]};
+        b.scratch.rows[0]=j->scratch.rows[1];
+        b.scratch.dec=libdeflate_alloc_decompressor();
+        if(!b.scratch.dec)return;
+        submit(&j->helper,decode_plane,&b);
+        decode_plane(&a);
+        finish(&j->helper);
+        libdeflate_free_decompressor(b.scratch.dec);
+        if(a.failed||b.failed)return;
+        for(unsigned y=0;y<cfg.second;y++){
+            size_t at=(size_t)y*(cfg.first+1)+1;
+            if(raptor_inplace(j->scratch.rows[0]+at,j->scratch.rows[1]+at,cfg.first))return;
+        }
+        submit(&j->helper,hash_plane,&b);
+        hash_plane(&a);
+        finish(&j->helper);
+        j->failed=a.failed||b.failed;
+        return;
+    }
     for(int i=0;i<2;i++){
         if(!gray_packet(&j->scratch,info[i],i))return;
         v[i].data[0]=j->scratch.rows[i]+1;
@@ -143,13 +190,31 @@ static unsigned fast_frames(Format *fmt,int idx,Packet *packet,U hashes[][32]){
     unsigned n=raw>=(1<<20)?parallelism():1;
     while(n>1 && 2*raw*n>(48u<<20))n--;
     unsigned count=0,answer=0;
+    // Stage at most half the available lanes in pairs. Once another
+    // packet arrives, resume the usual streaming pair schedule.
+    unsigned hold=(cfg.policy&RP_PLANES)?parallelism()/2:0;
+    if(hold>n)hold=n;
     for(;;){
         int rc=av_read_frame(fmt,packet);
-        if(rc==AV_END){if(count&&!(count&1))answer=count;break;}
+        if(rc==AV_END){
+            if(!count||(count&1))break;
+            if(hold){
+                for(unsigned i=0;i<count/2;i++){
+                    launch(&jobs[i].helper);
+                    submit(&jobs[i].worker,decode_pair,jobs+i);
+                }
+            }
+            answer=count;break;
+        }
         if(rc<0)break;
         struct PacketInfo info;memcpy(&info,packet,sizeof info);
         if(info.index!=idx){av_packet_unref(packet);continue;}
         if(count>=LIMIT||info.size<45||info.size>(1<<24)||av_packet_make_writable(packet)<0)break;
+        if(hold&&count==2*hold){
+            if(hold<n)launch(&jobs[hold-1].worker);
+            for(unsigned i=0;i<hold;i++)submit(&jobs[i].worker,decode_pair,jobs+i);
+            hold=0;
+        }
         unsigned slot=(count/2)%n;
         struct DecodeJob *j=&jobs[slot];
         if(!(count&1)){
@@ -163,20 +228,22 @@ static unsigned fast_frames(Format *fmt,int idx,Packet *packet,U hashes[][32]){
                     j->input[k]=av_packet_alloc();
                     if(!j->input[k]||!j->scratch.rows[k])goto cleanup;
                 }
-                if(slot+1<n)launch(&j->worker);
+                // Keep the caller as the final lane for either schedule.
+                if(slot+1<(hold?hold:n))launch(&j->worker);
             }
             j->hashes=hashes+count;
         }
         Packet *dst=j->input[count&1];
         av_packet_unref(dst);
         av_packet_move_ref(dst,packet);
-        if(++count%2==0)submit(&j->worker,decode_pair,j);
+        if(++count%2==0&&!hold)submit(&j->worker,decode_pair,j);
     }
 cleanup:
     av_packet_unref(packet);
     for(unsigned i=0;i<n;i++){
         struct DecodeJob *j=&jobs[i];
         shutdown_worker(&j->worker);
+        shutdown_worker(&j->helper);
         if(j->failed)answer=0;
         for(int k=0;k<2;k++){
             av_packet_free(&j->input[k]);

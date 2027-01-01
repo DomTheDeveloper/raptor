@@ -209,10 +209,14 @@ int main(int argc,char**argv){
                 if(flow.schedule.first<=4096)flow.schedule.policy=RP_PARTITION;
             }else if(flow.adapter=="av"){
                 flow.schedule.policy=RP_REUSE;
+                // Independent outputs can feed separate digest contexts once
+                // their last shared operation (the in-place map) has finished.
+                if(flow.schedule.first*flow.schedule.second>=(1u<<20))
+                    flow.schedule.policy|=RP_PLANES;
             }else if((flow.adapter=="members"||flow.adapter=="fastgz")&&
                      flow.schedule.first>=65536&&!flow.schedule.reverse){
                 flow.schedule.policy=RP_BATCH;
-                if(flow.adapter=="members")flow.schedule.policy|=RP_RELEASE;
+                if(flow.adapter=="members"||flow.schedule.second==1)flow.schedule.policy|=RP_RELEASE;
             }
             // Only fastgzip permits a different single-member encoding.
             // The direct block writer owns finality and byte padding.
@@ -220,7 +224,10 @@ int main(int argc,char**argv){
                 flow.schedule.policy|=RP_JOIN;
             // Only the fixed level-one configuration admits the four-probe
             // matcher. Other levels retain the installed zlib adapter.
-            if(flow.adapter=="gz"&&flow.schedule.second==1)flow.adapter="gzword";
+            if(flow.adapter=="gz"&&flow.schedule.second==1){
+                flow.adapter="gzword";
+                if(flow.schedule.first>=65536)flow.schedule.policy|=RP_TOKENS;
+            }
             if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
             fprintf(stderr,"fused %s %s loops=%d->1 tile=%u scratch=%d->0 step=%u\n",flow.adapter.c_str(),
                     flow.fn.c_str(),plan.loops,flow.schedule.tile,plan.spans*262144,plan.vectorStep);

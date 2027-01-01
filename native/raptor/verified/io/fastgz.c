@@ -3,16 +3,25 @@
 // A failed speculation before publishing bytes can always take the stream path.
 #define FAST_GZIP
 #include "level1.h"
+#include "private_decoder.h"
 #include "gz.c"
 #include "segments.h"
 static int encode(FILE *file){
     if(cfg.reverse)return 0;
+    unsigned lanes=parallelism();
+    if((cfg.policy&RP_RELEASE)&&(cfg.policy&RP_JOIN)&&lanes>1&&cfg.second==1){
+        struct Early e={0};
+        if(open_early(file,&e)){
+            int rc=split_stream(e.data,e.n,lanes,&e);
+            free(e.data);free(e.src);
+            if(rc)return rc;
+        }
+    }
     unsigned n=0;
     U *data=block(file,&n);
     if(!data)return 0;
-    unsigned lanes=parallelism();
     if((cfg.policy&RP_JOIN)&&lanes>1&&n>=(2u<<20)&&cfg.second==1){
-        int rc=split_stream(data,n,lanes);
+        int rc=split_stream(data,n,lanes,NULL);
         free(data);return rc;
     }
     struct libdeflate_compressor *c=libdeflate_alloc_compressor(cfg.second);

@@ -71,12 +71,18 @@ int main(int argc,char**argv){
         seen=1;
     }
     if(!seen||push(s,NULL,0))goto done;
+#ifdef RP_STRICT
+    if(end_tokens(&s->out))goto done;
+#endif
 #ifndef FAST_GZIP
     if(status&&fwrite(footer,1,sizeof footer,stdout)!=sizeof footer)goto done;
 #endif
     if(!fflush(stdout)&&!ferror(stdout))result=0;
 done:
     if(s){
+#ifdef RP_STRICT
+        end_tokens(&s->out);
+#endif
         if(s->out.state)deflateEnd(&s->out);
         if(s->in.state)inflateEnd(&s->in);
         if(s->file)fclose(s->file);

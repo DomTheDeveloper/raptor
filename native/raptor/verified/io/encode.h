@@ -52,6 +52,9 @@ static int overlap_pairs(struct Stream *s,uint32_t footer[2]){
         if(fwrite(header,1,sizeof header,stdout)!=sizeof header){
             result=-1;shutdown_worker(&worker);goto destroy_space;
         }
+#ifdef RP_STRICT
+        start_tokens(&s->out);
+#endif
         submit(&worker,drain_queue,&e);
         result=-1;
         for(unsigned i=0;;i=(i+1)%DEPTH){

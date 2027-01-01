@@ -25,6 +25,7 @@ replay = ['## Repeatability against both C builds', '',
           '| Input | Before vs prior C | Now vs prior C | Now vs current C | Time saved now vs prior C (95% CI) |',
           '|---|---|---|---|---:|']
 summary = {}
+paired = []
 
 
 def savings(ref, current):
@@ -54,6 +55,7 @@ for a,d in cases:
     for j in range(rounds):
         assert sorted(int(seq[j]['position']) for seq in series.values()) == list(range(4))
     elapsed = {v:[float(r['wall_ms']) for r in seq] for v,seq in series.items()}
+    paired.append(elapsed)
     result = {v:{k:median(float(r[k]) for r in seq)
               for k in ('wall_ms','cpu_ms','peak_kib','exe_bytes')} for v,seq in series.items()}
     times = ' | '.join(f"{result[v]['wall_ms']:.2f}" for v in labels)
@@ -105,6 +107,34 @@ table[2:2] = [
     '',
     f"The geometric mean of RAPTOR elapsed time divided by C elapsed time was {ratio:.4f}×. Relative to prior RAPTOR it was {prior:.4f}×. Each input receives equal weight.",
     '']
-body = '\n'.join(table+['']+replay+['']+heads+['']+memory)+'\n'
+# Resample the same block IDs across all inputs and variants, preserving
+# common host conditions within a complete pass over the suite.
+def suite(indices):
+    return {k:geometric_mean(median(case[k][i] for i in indices) for case in paired)
+            for k in labels}
+
+def differences(sample):
+    return [100*(1-sample[x]/sample[y]) for x,y in
+            [('prior','prior-c'),('raptor','prior'),('c','prior-c'),
+             ('raptor','prior-c'),('raptor','c')]]
+
+random_blocks = random.Random(84710)
+samples = []
+for _ in range(5000):
+    blocks = random_blocks.choices(range(rounds//4),k=rounds//4)
+    samples.append(differences(suite([4*b+j for b in blocks for j in range(4)])))
+overall = ['## Whole suite','',
+           'Positive percentages mean the first build took less time. Ratios use the geometric mean of the eleven case medians. The bootstrap resamples the same full blocks for every input and build.','',
+           '| Comparison | Time saved | 95% interval | First half | Second half |',
+           '|---|---:|---:|---:|---:|']
+desc = ('Prior RAPTOR vs prior C','RAPTOR vs prior RAPTOR','C vs prior C',
+        'RAPTOR vs prior C','RAPTOR vs C')
+full = differences(suite(range(rounds)))
+first = differences(suite(range(half)))
+last = differences(suite(range(half,rounds)))
+for i,name in enumerate(desc):
+    values = sorted(x[i] for x in samples)
+    overall.append(f'| {name} | {full[i]:+.2f}% | {values[125]:+.2f}% to {values[4874]:+.2f}% | {first[i]:+.2f}% | {last[i]:+.2f}% |')
+body = '\n'.join(table+['']+overall+['']+replay+['']+heads+['']+memory)+'\n'
 Path('work/results.md').write_text(body)
 print(body)
