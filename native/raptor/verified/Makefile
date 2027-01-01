@@ -7,7 +7,7 @@ TUNE := $(shell $(CC) -Q -march=native --help=target | awk '$$1=="-mtune="{print
 RUNTIME = -ffreestanding -fPIE -fno-asynchronous-unwind-tables -fno-stack-protector -fno-tree-loop-distribute-patterns -ffunction-sections -fdata-sections -fno-builtin -fwrapv -march=native -ffp-contract=off
 PARTS = runtime/rt.o runtime/text.o runtime/vector.o $(patsubst %.c,runtime/%.o,$(wildcard tree.c reverse.c orbit.c))
 all: raptorc rt.o boot.o kernel
-kernel: kernel.cpp image.h pipeline.h io/contract.h fusion.h kernel_elf.h kernel_cache.h kernel_replay.h optimal.h optimal_index.h syntax.h
+kernel: kernel.cpp unordered_fold.h image.h pipeline.h io/contract.h fusion.h kernel_elf.h kernel_cache.h kernel_replay.h optimal.h optimal_index.h syntax.h
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -s kernel.cpp -lcrypto -o kernel
 raptorc: compiler.cpp wide.h syntax.h reduce.h direct.h rows.h Makefile $(wildcard lanes.h tree.h textopt.h bytescan.h stream.h optimal.h optimal_index.h reverse.h orbit.h)
 	$(CXX) $(CXXFLAGS) -DRAPTOR_CC1='"$(CC1)"' -DRAPTOR_ARCH='"-march=$(ARCH)"' -DRAPTOR_TUNE='"-mtune=$(TUNE)"' -ffunction-sections -fdata-sections -Wl,--gc-sections -static-libstdc++ -static-libgcc compiler.cpp -o raptorc.next
@@ -25,9 +25,9 @@ clean:
 .PHONY: clean all
 
 .PHONY: pipelines
-pipelines: kernel io/sql.o io/av.o io/gz.o io/members.o io/fastgz.o io/sqlite3.o
-# Compact control path. The compression loop remains in libdeflate.
-io/fastgz.o: IO_OPT = -Os
+pipelines: kernel io/gzword.o io/sql.o io/av.o io/gz.o io/members.o io/fastgz.o io/sqlite3.o
+DEFLATE = ../../upstream/deflate
+io/fastgz.o: io/level1.h $(wildcard $(DEFLATE)/*.h $(DEFLATE)/lib/*.h $(DEFLATE)/lib/x86/*.h)
 IO_OPT = -O3
 io/%.o: io/%.c io/contract.h io/avprefix.h
 	$(CC) -pthread -std=gnu11 $(IO_OPT) -march=native -fPIC -fwrapv -Wall -Wextra -ffunction-sections -fdata-sections -I../../upstream -c $< -o $@
@@ -37,11 +37,11 @@ io/sqlite3.o: io/sqlite_unix.c ../../upstream/sqlite3.c Makefile
 io/members.o io/gz.o: io/gzinput.h
 
 .PHONY: images
-images: pipelines io/sql.rti io/av.rti io/gz.rti io/members.rti io/fastgz.rti
+images: pipelines io/gzword.rti io/sql.rti io/av.rti io/gz.rti io/members.rti io/fastgz.rti
 io/sql.rti: io/sqlite3.o
 io/sql.rti: LIBS = io/sqlite3.o -lm -ldl -pthread
 io/av.rti: LIBS = -pthread -l:libavformat.so.61 -l:libavcodec.so.61 -l:libavutil.so.59 -lcrypto -l:libdeflate.so.0
-io/gz.rti: LIBS = -pthread -lz
+io/gz.rti io/gzword.rti: LIBS = -pthread -lz
 io/fastgz.rti io/members.rti: LIBS = -pthread -lz -l:libdeflate.so.0
 io/%.rti: io/%.o io/slots.S io/prepare.py Makefile
 	python3 io/prepare.py $@ $(CC) $(LIBS)
@@ -50,5 +50,13 @@ io/fastgz.o: io/segments.h io/inflate.h io/block.h io/gz.c io/gzinput.h
 io/sql.o: io/scan.h io/partition.h
 io/sql.o io/gz.o io/members.o io/av.o io/fastgz.o: io/parallel.h
 io/fastgz.o io/gz.o: io/encode.h
-io/members.o: io/block.h io/inflate.h
+io/members.o: io/block.h io/inflate.h io/release.h $(wildcard $(DEFLATE)/*.h $(DEFLATE)/lib/*.h)
 io/av.o io/fastgz.o io/members.o: io/scratch.h
+
+# Private encoder for the checked strict level-one pipeline. The system
+# library still supplies inflation and checksums. Keep private symbols hidden.
+ZDIR = ../../upstream/zlib
+io/word-%.o: $(ZDIR)/%.c $(wildcard $(ZDIR)/*.h) io/strict_match.h
+	$(CC) -std=gnu11 -O3 -march=native -fPIC -fwrapv -fvisibility=hidden -DHAVE_HIDDEN -ffunction-sections -fdata-sections -c $< -o $@
+io/gzword.o: io/gz.o io/word-zutil.o io/word-trees.o io/word-deflate.o
+	ld -r $^ -o $@

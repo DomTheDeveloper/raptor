@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory(dir='work') as tmp:
         check=sp.run(['raptor/raptorc',d/'unit.rap','--pipeline',prog],capture_output=True,check=True)
         assert ('step='+str(step if step>1 else 0)+'\n').encode() in check.stderr
         binary=prog.read_bytes()
-        offset=struct.unpack_from('<I',P(io+'gz.rti').read_bytes(),16)[0]
+        offset=struct.unpack_from('<I',P(io+'gzword.rti').read_bytes(),16)[0]
         assert binary[offset:offset+4]==b'\xf3\x0f\x1e\xfa'
         asm=d/'check.S'
         asm.write_text(f'.text\n.p2align 5\n.globl raptor_inplace\nraptor_inplace:\n.incbin "{prog}",{offset},448\n.section .note.GNU-stack,"",@progbits\n')

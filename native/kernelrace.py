@@ -7,7 +7,7 @@ from common import build_cmd
 def measure():
     os.sched_setaffinity(0,{min(os.sched_getaffinity(0))})
     jobs = [('sqlite','sql',1,[16384,16385]),('video','av',2,[3840]),
-            ('gzip','gz',3,[262144]),('members','members',4,[262144]),
+            ('gzip','gzword',3,[262144]),('members','members',4,[262144]),
             ('fastgzip','fastgz',5,[262144])]
     with tempfile.TemporaryDirectory(dir='work') as root, open('work/kernels.csv','wb') as out:
         d=Path(root)

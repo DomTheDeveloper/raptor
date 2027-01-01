@@ -1,10 +1,13 @@
 #define _GNU_SOURCE
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#include "../../../upstream/deflate/lib/lib_common.h"
+#define libdeflate_decompressor rp_decoder
+#include "../../../upstream/deflate/lib/decoder.h"
+#undef libdeflate_decompressor
+#pragma GCC diagnostic pop
 #include "gzinput.h"
-struct libdeflate_compressor;
-extern struct libdeflate_compressor *libdeflate_alloc_compressor(int);
-extern void libdeflate_free_compressor(struct libdeflate_compressor *);
-extern size_t libdeflate_gzip_compress_bound(struct libdeflate_compressor *, size_t);
-extern size_t libdeflate_gzip_compress(struct libdeflate_compressor *,const void*,size_t,void*,size_t);
 #include "block.h"
 #include "parallel.h"
 #include <stdatomic.h>
@@ -14,6 +17,8 @@ extern size_t libdeflate_gzip_compress(struct libdeflate_compressor *,const void
 struct Batch {
     atomic_uint next;
     unsigned count;
+    sem_t *ready;
+    atomic_int cancelled;
     U *data,*out;
     size_t cap;
     atomic_size_t lengths[256];
@@ -51,13 +56,17 @@ static void compress_batch(void *arg){
     for(;;){
         unsigned id=atomic_fetch_add_explicit(&b->next,1,memory_order_relaxed);
         if(id>=b->count)return;
+        if(b->ready){
+            acquire(b->ready+id);
+            if(atomic_load(&b->cancelled))return;
+        }
         m->input=b->data+id*2*cfg.first;
         m->output=b->out+id*b->cap;
         compress_pair(m);
         atomic_store_explicit(&b->lengths[id],m->len,memory_order_release);
         // A ready prefix can drain while other threads encode. Never
         // wait for the writer on a worker. A final drain follows the joins.
-        if((cfg.policy&RP_BATCH)&&!pthread_mutex_trylock(&b->writer)){
+        if(!b->ready&&(cfg.policy&RP_BATCH)&&!pthread_mutex_trylock(&b->writer)){
             drain_ready(b);
             pthread_mutex_unlock(&b->writer);
         }
@@ -68,6 +77,7 @@ static int publish_member(struct Member *m){
     finish(&m->worker);
     return m->len&&fwrite(m->output,1,m->len,stdout)==m->len;
 }
+#include "release.h"
 int main(int argc,char**argv){
     if(argc!=2)return 2;
     int result=3;
@@ -78,6 +88,10 @@ int main(int argc,char**argv){
     U *blockdata=NULL,*buffers=NULL;
     unsigned lanes=n>=32768?parallelism():1;
     if(!s||!(s->file=fopen(argv[1],"rb")))goto done;
+    if((cfg.policy&RP_RELEASE)&&lanes>1&&!cfg.reverse&&!getenv("RAPTOR_STREAM")){
+        int rc=early_members(s->file,lanes);
+        if(rc){if(rc>0)result=0;goto done;}
+    }
     // With plane placement compiled into stores, a verified whole-member
     // decode can be partitioned into disjoint pairs without another copy.
     if(!cfg.reverse&&!getenv("RAPTOR_STREAM"))blockdata=block(s->file,&size);

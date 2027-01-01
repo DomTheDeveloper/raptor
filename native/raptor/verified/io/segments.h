@@ -8,7 +8,7 @@ enum { MAX_SEGMENTS=32 };
 // The last segment alone terminates the stream. One gzip header and trailer
 // cover the complete sequence, regardless of the worker count.
 struct Segment {
-    struct libdeflate_compressor *compressor;
+    struct rp_coder *compressor;
     U *data,*out;
     unsigned n,used;
     uint32_t crc;
@@ -20,44 +20,11 @@ static void deflate_segment(void *arg){
     for(unsigned k=0;k<j->n;k+=2*plane)
         if(raptor_inplace(j->data+k,j->data+k+plane,plane))return;
     j->crc=libdeflate_crc32(0,j->data,j->n);
-    struct libdeflate_compressor *c=j->compressor;
-    if(!c)return;
-    size_t cap=libdeflate_deflate_compress_bound(c,j->n);
-    size_t len=0;
-    if(cap&&cap<=(20u<<20)&&(j->out=malloc(cap+6)))
-        len=libdeflate_deflate_compress(c,j->data,j->n,j->out,cap);
-
-    if(!len)return;
-    if(j->last){j->used=len;return;}
-
-    // Ask zlib for verified block boundaries. Recycle the consumed input
-    // as decode scratch. The unmodified input file remains available.
-    z_stream z={0};
-    if(inflateInit2(&z,-15)!=Z_OK)return;
-    z.next_in=j->out;z.avail_in=len;
-    z.next_out=j->data;z.avail_out=j->n;
-    size_t start=0;
-    for(;;){
-        int rc=inflate(&z,Z_BLOCK);
-        if(rc!=Z_OK||!(z.data_type&128))break;
-        unsigned unused=z.data_type&63;
-        if(unused>7||!z.total_in)break;
-        size_t end=8*z.total_in-unused;
-        if(end<=start||end>len*8)break;
-        if(z.data_type&64){
-            if(z.avail_out||z.avail_in||!(j->out[start/8]&(1u<<(start%8))))break;
-            j->out[start/8]&=~(1u<<(start%8));
-            // Zero three header bits and pad to the next byte, then LEN/NLEN.
-            if(unused)j->out[len-1]&=(1u<<(8-unused))-1;
-            if(unused<3)j->out[len++]=0;
-            j->out[len++]=0;j->out[len++]=0;
-            j->out[len++]=255;j->out[len++]=255;
-            j->used=len;
-            break;
-        }
-        start=end;
-    }
-    inflateEnd(&z);
+    // A stored block costs five bytes per 65535 bytes plus alignment.
+    // Reserve a conservative 1% margin and six bytes for the final join.
+    size_t cap=j->n+j->n/100+128;
+    j->out=malloc(cap);
+    if(j->out)j->used=write_job(j->compressor,j->data,j->n,j->out,cap,j->last);
 }
 // The consumer only requires a single valid gzip stream. Split at
 // whole pairs so the disjoint jobs need no halo or dictionary exchange.
@@ -69,7 +36,7 @@ struct Queue {
 };
 static void compress_segments(void *arg){
     struct Queue *q=arg;
-    struct libdeflate_compressor *c=libdeflate_alloc_compressor(cfg.second);
+    struct rp_coder *c=new_coder();
     if(!c)return;
     for(;;){
         unsigned i=atomic_fetch_add_explicit(&q->next,1,memory_order_relaxed);
@@ -77,7 +44,7 @@ static void compress_segments(void *arg){
         q->jobs[i].compressor=c;
         deflate_segment(q->jobs+i);
     }
-    libdeflate_free_compressor(c);
+    free(c);
 }
 // Return zero on a speculative failure. The caller then restarts from
 // the original input descriptor. No transformed data is ever reused.
@@ -97,8 +64,8 @@ static int split_stream(U *data,unsigned n,unsigned lanes){
     unsigned start=0;
     for(unsigned i=0;i<parts;i++){
         struct Segment *j=jobs+i;
-        unsigned limit=parts*2+1;
-        unsigned pairs=i+1==parts?count:(unsigned)(((uint64_t)count*2*(i+1)+limit/2)/limit);
+        unsigned limit=parts;
+        unsigned pairs=i+1==parts?count:(unsigned)(((uint64_t)count*(i+1)+limit/2)/limit);
         unsigned end=pairs*step;
         j->data=data+start;j->n=end-start;j->last=i+1==parts;
         start=end;

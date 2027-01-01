@@ -30,4 +30,4 @@ def build_cmd(a,v,dest):
     ext=[[di+'sqlite3.o','-lm','-ldl','-pthread'],['-l:libavformat.so.61','-l:libavcodec.so.61','-l:libavutil.so.59','-lcrypto'],['-lz'],['-lz']][i]
     if i in [1,3]:ext+=['-l:libdeflate.so.0']
     if i==1:ext+=['-Wl,--allow-shlib-undefined']
-    return ['gcc','-pthread','-O3','-march=native','-fPIC','-fwrapv','-ffunction-sections','-fdata-sections',*(['-DPAIR128'] if not old and i else []),'-DAPP='+str([1,2,3,5][i]),'labs/manual.c',di+(adapters+['fastgz'])[i]+'.o','-Wl,--gc-sections',*ext,'-s','-Wl,--build-id=none'+('' if old else ',--rosegment,-z,nosectionheader,-z,pack-relative-relocs'),'-o',dest]
+    return ['gcc','-pthread','-O3','-march=native','-fPIC','-fwrapv','-ffunction-sections','-fdata-sections',*(['-DPAIR128'] if not old and i else []),'-DAPP='+str([1,2,3,5][i]),'labs/manual.c',di+('gzword' if a=='gzip' and not old else (adapters+['fastgz'])[i])+'.o','-Wl,--gc-sections',*ext,'-s','-Wl,--build-id=none'+('' if old else ',--rosegment,-z,nosectionheader,-z,pack-relative-relocs'),'-o',dest]

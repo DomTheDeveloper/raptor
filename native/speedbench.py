@@ -14,7 +14,7 @@ def binary(app, index):
 
 def build():
     for a in allapps + ['members']:
-        for i, compiler in [(0, 'anchor'), (2, 'raptor')]:
+        for i, compiler in [(0, 'prior'), (2, 'raptor')]:
             sp.run([compiler+'/raptorc', 'programs/'+a+'.rap', '--pipeline', binary(a,i)], check=True)
             if a == 'members':
                 cmd = ['gcc','-O3','-march=native','-fPIC','-fwrapv','-ffunction-sections',
@@ -26,7 +26,8 @@ def build():
                 cmd = [s.replace('raptor/verified/', compiler+'/verified/')
                        for s in build_cmd(a, 'hand', binary(a,i+1))]
             if i==0:
-                cmd.insert(1,'-DORIGINAL')
+                cmd=[s.replace('/io/gzword.o','/io/gz.o') for s in cmd]
+                cmd.insert(1,'-DPRE_JOIN')
             sp.run(cmd, check=True)
     sp.run(['ffmpeg','-v','error','-nostdin','-stream_loop','2','-i','work/fresh.mkv',
             '-map','0:v','-c','copy','-y','work/long.mkv'],check=True)

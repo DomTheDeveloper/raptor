@@ -147,6 +147,7 @@ struct Extract {
     }
 };
 #include "fusion.h"
+#include "unordered_fold.h"
 #include "kernel_cache.h"
 #include "pipeline.h"
 #include "kernel_elf.h"
@@ -201,6 +202,9 @@ int main(int argc,char**argv){
             // Only the checked, side-effect-free two-plane graph can be
             // replayed or partitioned. Keep the public kernel ABI general.
             if(plan.mode==Plan::Fold){
+                auto count=plan.nodes.size();
+                simplify_fold(plan);
+                fprintf(stderr,"fold operations=%zu->%zu\n",count,plan.nodes.size());
                 plan.wideFold=true;
                 if(flow.schedule.first<=4096)flow.schedule.policy=RP_PARTITION;
             }else if(flow.adapter=="av"){
@@ -208,7 +212,15 @@ int main(int argc,char**argv){
             }else if((flow.adapter=="members"||flow.adapter=="fastgz")&&
                      flow.schedule.first>=65536&&!flow.schedule.reverse){
                 flow.schedule.policy=RP_BATCH;
+                if(flow.adapter=="members")flow.schedule.policy|=RP_RELEASE;
             }
+            // Only fastgzip permits a different single-member encoding.
+            // The direct block writer owns finality and byte padding.
+            if(flow.adapter=="fastgz"&&flow.schedule.second==1&&!flow.schedule.reverse)
+                flow.schedule.policy|=RP_JOIN;
+            // Only the fixed level-one configuration admits the four-probe
+            // matcher. Other levels retain the installed zlib adapter.
+            if(flow.adapter=="gz"&&flow.schedule.second==1)flow.adapter="gzword";
             if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
             fprintf(stderr,"fused %s %s loops=%d->1 tile=%u scratch=%d->0 step=%u\n",flow.adapter.c_str(),
                     flow.fn.c_str(),plan.loops,flow.schedule.tile,plan.spans*262144,plan.vectorStep);

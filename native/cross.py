@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory(dir='work') as tmp:
         print('PASS full link, prepared image, small mode and C',a,flush=True)
     # Only mutate a private COPY of the installed compiler for negative tests.
     tree=d/'isolated';shutil.copytree('raptor',tree,symlinks=True)
-    image=tree/'verified/io/gz.rti'
+    image=tree/'verified/io/gzword.rti'
     orig=image.read_bytes()
     out=d/'probe'
     args=[tree/'raptorc','programs/gzip.rap','--pipeline',out]

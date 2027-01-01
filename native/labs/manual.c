@@ -7,6 +7,13 @@
 #else
 #define ENABLE(x) (x)
 #endif
+#if defined(PRE_JOIN) || defined(ORIGINAL)
+#define JOIN_POLICY 0
+#define RELEASE_POLICY 0
+#else
+#define JOIN_POLICY RP_JOIN
+#define RELEASE_POLICY RP_RELEASE
+#endif
 #if APP==1
 #define FOLD
 const struct Schedule raptor_schedule={16,0,0,1,"SELECT [batch],[a],[b] FROM [tiles]",ENABLE(RP_PARTITION)};
@@ -15,12 +22,12 @@ const struct Schedule raptor_schedule={3840,2160,261120,1,"",ENABLE(RP_REUSE)};
 #elif APP==3
 const struct Schedule raptor_schedule={262144,1,65536,1,""};
 #elif APP==5
-const struct Schedule raptor_schedule={262144,1,65536,0,"",ENABLE(RP_BATCH)};
+const struct Schedule raptor_schedule={262144,1,65536,0,"",ENABLE(RP_BATCH)|JOIN_POLICY};
 #elif APP==4
 #ifdef PRIOR_MEMBERS
 const struct Schedule raptor_schedule={262144,1,262144,1,""};
 #else
-const struct Schedule raptor_schedule={262144,1,262144,0,"",ENABLE(RP_BATCH)};
+const struct Schedule raptor_schedule={262144,1,262144,0,"",ENABLE(RP_BATCH)|RELEASE_POLICY};
 #endif
 #else
 #error unknown app

@@ -6,6 +6,8 @@ flags=(-pthread -std=gnu11 -march=native -O2 -g -fsanitize=address,undefined -fn
 av=(-l:libavformat.so.61 -l:libavcodec.so.61 -l:libavutil.so.59 -lcrypto -l:libdeflate.so.0)
 gcc "${flags[@]}" -ffunction-sections -fdata-sections -Wl,--gc-sections labs/rows.c -o work/rows
 work/rows
+gcc "${flags[@]}" labs/joins.c -lz -o work/joins
+work/joins
 for i in 2 3 4 5; do
     if [[ "$i" == 2 ]];then
         app=video
@@ -18,7 +20,7 @@ for i in 2 3 4 5; do
         adapter=fastgz
         inputs=(work/input.gz work/fresh.gz)
         libs=(-lz -l:libdeflate.so.0)
-        if [[ "$i" == 3 ]]; then app=gzip; adapter=gz; libs=(-lz); fi
+        if [[ "$i" == 3 ]]; then app=gzip; adapter=gz; libs=(-DHAVE_HIDDEN upstream/zlib/{zutil,trees,deflate}.c -lz); fi
         if [[ "$i" == 4 ]]; then app=members; adapter=members; fi
     fi
     gcc "${flags[@]}" -DAPP=$i labs/manual.c raptor/verified/io/$adapter.c "${libs[@]}" -o work/safe
