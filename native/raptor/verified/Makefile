@@ -7,7 +7,7 @@ TUNE := $(shell $(CC) -Q -march=native --help=target | awk '$$1=="-mtune="{print
 RUNTIME = -ffreestanding -fPIE -fno-asynchronous-unwind-tables -fno-stack-protector -fno-tree-loop-distribute-patterns -ffunction-sections -fdata-sections -fno-builtin -fwrapv -march=native -ffp-contract=off
 PARTS = runtime/rt.o runtime/text.o runtime/vector.o $(patsubst %.c,runtime/%.o,$(wildcard tree.c reverse.c orbit.c))
 all: raptorc rt.o boot.o kernel
-kernel: kernel.cpp unordered_fold.h image.h pipeline.h io/contract.h fusion.h kernel_elf.h kernel_cache.h kernel_replay.h optimal.h optimal_index.h syntax.h
+kernel: kernel.cpp specialize.h unordered_fold.h image.h pipeline.h io/contract.h fusion.h kernel_elf.h kernel_cache.h kernel_replay.h optimal.h optimal_index.h syntax.h
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -s kernel.cpp -lcrypto -o kernel
 raptorc: compiler.cpp wide.h syntax.h reduce.h direct.h rows.h Makefile $(wildcard lanes.h tree.h textopt.h bytescan.h stream.h optimal.h optimal_index.h reverse.h orbit.h)
 	$(CXX) $(CXXFLAGS) -DRAPTOR_CC1='"$(CC1)"' -DRAPTOR_ARCH='"-march=$(ARCH)"' -DRAPTOR_TUNE='"-mtune=$(TUNE)"' -ffunction-sections -fdata-sections -Wl,--gc-sections -static-libstdc++ -static-libgcc compiler.cpp -o raptorc.next

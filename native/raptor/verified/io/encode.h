@@ -2,6 +2,15 @@
 #include "parallel.h"
 #include <stdatomic.h>
 
+// A specialized driver may bind the output checksum to libdeflate.
+// Only the producer uses this ABI. zlib still owns its input validation.
+#ifdef RP_FAST_CRC
+#include "inflate.h"
+#define output_crc libdeflate_crc32
+#else
+#define output_crc crc32
+#endif
+
 // One ordered writer owns the zlib stream and stdout. Queue several pairs
 // so a delayed producer wakeup need not stall an otherwise runnable writer.
 enum { DEPTH=4 };
@@ -83,10 +92,10 @@ static int overlap_pairs(struct Stream *s,uint32_t footer[2]){
                 release_slot(&e.ready);
                 break;
             }
-            if(!reverse)footer[0]=crc32(footer[0],x,2u*cfg.first);
+            if(!reverse)footer[0]=output_crc(footer[0],x,2u*cfg.first);
             else{
-                footer[0]=crc32(footer[0],y,cfg.first);
-                footer[0]=crc32(footer[0],x,cfg.first);
+                footer[0]=output_crc(footer[0],y,cfg.first);
+                footer[0]=output_crc(footer[0],x,cfg.first);
             }
             footer[1]+=cfg.first*2u;
             e.planes[i]=x;

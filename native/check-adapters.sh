@@ -8,14 +8,13 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp"/{bin,reference,work}
 for path in bin reference; do
     tree=raptor
-    if [[ "$path" == reference ]]; then tree=tokens; fi
+    if [[ "$path" == reference ]]; then tree=adaptive; fi
     for spec in 'gzip gz 3' 'fastgzip fastgz 5' 'members members 4'; do
         read -r app adapter id <<< "$spec"
         extra=()
         if [[ $app == gzip ]]; then
             adapter=strict
-            extra=(-DHAVE_HIDDEN upstream/zlib/{zutil,trees}.c)
-            if [[ $tree == raptor ]]; then extra=(-DHAVE_HIDDEN upstream/zlib/zutil.c raptor/verified/io/queue_trees.c); fi
+            extra=(-DHAVE_HIDDEN upstream/zlib/zutil.c "$tree/verified/io/queue_trees.c")
         fi
         gcc -std=gnu11 -Wall -Wextra -O2 -pthread -DAPP="$id" labs/portable.c "${extra[@]}" \
             "$tree/verified/io/$adapter.c" -lz -l:libdeflate.so.0 -o "$tmp/$path/$app-native"

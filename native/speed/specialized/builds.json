@@ -1,0 +1,77 @@
+{
+  "sqlite-prepared": {
+    "wall_ms": 35.464102,
+    "kib": 5164,
+    "cpu_ms": 28.282
+  },
+  "sqlite-specialized": {
+    "wall_ms": 781.056214,
+    "kib": 71312,
+    "cpu_ms": 678.373
+  },
+  "sqlite-manual": {
+    "wall_ms": 167.018105,
+    "kib": 27476,
+    "cpu_ms": 166.33
+  },
+  "video-prepared": {
+    "wall_ms": 28.693261,
+    "kib": 5012,
+    "cpu_ms": 24.076
+  },
+  "video-specialized": {
+    "wall_ms": 720.136216,
+    "kib": 87776,
+    "cpu_ms": 659.446
+  },
+  "video-manual": {
+    "wall_ms": 737.165033,
+    "kib": 88132,
+    "cpu_ms": 714.322
+  },
+  "gzip-prepared": {
+    "wall_ms": 31.998347,
+    "kib": 5040,
+    "cpu_ms": 26.989
+  },
+  "gzip-specialized": {
+    "wall_ms": 1154.840165,
+    "kib": 90036,
+    "cpu_ms": 1135.314
+  },
+  "gzip-manual": {
+    "wall_ms": 864.71921,
+    "kib": 45652,
+    "cpu_ms": 851.332
+  },
+  "fastgzip-prepared": {
+    "wall_ms": 24.047054,
+    "kib": 5024,
+    "cpu_ms": 23.992
+  },
+  "fastgzip-specialized": {
+    "wall_ms": 1498.732524,
+    "kib": 100952,
+    "cpu_ms": 1400.203
+  },
+  "fastgzip-manual": {
+    "wall_ms": 1322.186537,
+    "kib": 99704,
+    "cpu_ms": 1318.418
+  },
+  "members-prepared": {
+    "wall_ms": 24.015016,
+    "kib": 5012,
+    "cpu_ms": 23.789
+  },
+  "members-specialized": {
+    "wall_ms": 673.756087,
+    "kib": 83176,
+    "cpu_ms": 663.331
+  },
+  "members-manual": {
+    "wall_ms": 431.663675,
+    "kib": 40392,
+    "cpu_ms": 430.96
+  }
+}

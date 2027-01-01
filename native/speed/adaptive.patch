@@ -1,0 +1,164 @@
+diff --git a/raptor/verified/Makefile b/raptor/verified/Makefile
+index a5e2d49..6da84a0 100644
+--- a/raptor/verified/Makefile
++++ b/raptor/verified/Makefile
+@@ -7,7 +7,7 @@ TUNE := $(shell $(CC) -Q -march=native --help=target | awk '$$1=="-mtune="{print
+ RUNTIME = -ffreestanding -fPIE -fno-asynchronous-unwind-tables -fno-stack-protector -fno-tree-loop-distribute-patterns -ffunction-sections -fdata-sections -fno-builtin -fwrapv -march=native -ffp-contract=off
+ PARTS = runtime/rt.o runtime/text.o runtime/vector.o $(patsubst %.c,runtime/%.o,$(wildcard tree.c reverse.c orbit.c))
+ all: raptorc rt.o boot.o kernel
+-kernel: kernel.cpp unordered_fold.h image.h pipeline.h io/contract.h fusion.h kernel_elf.h kernel_cache.h kernel_replay.h optimal.h optimal_index.h syntax.h
++kernel: kernel.cpp specialize.h unordered_fold.h image.h pipeline.h io/contract.h fusion.h kernel_elf.h kernel_cache.h kernel_replay.h optimal.h optimal_index.h syntax.h
+ 	$(CXX) -std=c++17 -O2 -Wall -Wextra -s kernel.cpp -lcrypto -o kernel
+ raptorc: compiler.cpp wide.h syntax.h reduce.h direct.h rows.h Makefile $(wildcard lanes.h tree.h textopt.h bytescan.h stream.h optimal.h optimal_index.h reverse.h orbit.h)
+ 	$(CXX) $(CXXFLAGS) -DRAPTOR_CC1='"$(CC1)"' -DRAPTOR_ARCH='"-march=$(ARCH)"' -DRAPTOR_TUNE='"-mtune=$(TUNE)"' -ffunction-sections -fdata-sections -Wl,--gc-sections -static-libstdc++ -static-libgcc compiler.cpp -o raptorc.next
+diff --git a/raptor/verified/io/encode.h b/raptor/verified/io/encode.h
+index 94232a9..334db15 100644
+--- a/raptor/verified/io/encode.h
++++ b/raptor/verified/io/encode.h
+@@ -2,6 +2,15 @@
+ #include "parallel.h"
+ #include <stdatomic.h>
+ 
++// A specialized driver may bind the output checksum to libdeflate.
++// Only the producer uses this ABI. zlib still owns its input validation.
++#ifdef RP_FAST_CRC
++#include "inflate.h"
++#define output_crc libdeflate_crc32
++#else
++#define output_crc crc32
++#endif
++
+ // One ordered writer owns the zlib stream and stdout. Queue several pairs
+ // so a delayed producer wakeup need not stall an otherwise runnable writer.
+ enum { DEPTH=4 };
+@@ -83,10 +92,10 @@ static int overlap_pairs(struct Stream *s,uint32_t footer[2]){
+                 release_slot(&e.ready);
+                 break;
+             }
+-            if(!reverse)footer[0]=crc32(footer[0],x,2u*cfg.first);
++            if(!reverse)footer[0]=output_crc(footer[0],x,2u*cfg.first);
+             else{
+-                footer[0]=crc32(footer[0],y,cfg.first);
+-                footer[0]=crc32(footer[0],x,cfg.first);
++                footer[0]=output_crc(footer[0],y,cfg.first);
++                footer[0]=output_crc(footer[0],x,cfg.first);
+             }
+             footer[1]+=cfg.first*2u;
+             e.planes[i]=x;
+diff --git a/raptor/verified/kernel.cpp b/raptor/verified/kernel.cpp
+index b6a4179..dc6fe33 100644
+--- a/raptor/verified/kernel.cpp
++++ b/raptor/verified/kernel.cpp
+@@ -150,6 +150,7 @@ struct Extract {
+ #include "unordered_fold.h"
+ #include "kernel_cache.h"
+ #include "pipeline.h"
++#include "specialize.h"
+ #include "kernel_elf.h"
+ #include "image.h"
+ // Reject out-of-scope subscripts before the general checker attempts a
+@@ -249,7 +250,11 @@ int main(int argc,char**argv){
+                     if(symmetric_pair(plan))flow.schedule.policy|=RP_SYMMETRIC;
+                 }
+             }
+-            if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
++            const char* specialize=getenv("RAPTOR_SPECIALIZE");
++            if(specialize&&!strcmp(specialize,"1")){
++                flow.link(root,specializedUnit(flow,plan),argv[2],true);
++                fprintf(stderr,"specialized %s nodes=%zu policy=%u\n",flow.adapter.c_str(),plan.nodes.size(),flow.schedule.policy);
++            }else if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
+             fprintf(stderr,"fused %s %s loops=%d->1 tile=%u scratch=%d->0 step=%u\n",flow.adapter.c_str(),
+                     flow.fn.c_str(),plan.loops,flow.schedule.tile,plan.spans*262144,plan.vectorStep);
+             return 0;
+diff --git a/raptor/verified/pipeline.h b/raptor/verified/pipeline.h
+index 5a34ff5..07510fe 100644
+--- a/raptor/verified/pipeline.h
++++ b/raptor/verified/pipeline.h
+@@ -87,13 +87,22 @@ struct Pipeline {
+         need(m.functions.size()>=2&&m.functions[m.functions.size()-2].name==fn,"pipeline function mismatch");
+         need(plan.mode==(reduction?Plan::Fold:Plan::InPlace),"incompatible transform and consumer");
+     }
+-    void link(const string& root,const string& obj,const string& target)const{
++    void link(const string& root,const string& obj,const string& target,bool specialize=false)const{
+         string dir=root+"/io/";
+         int fd=memfd_create("raptor-pipeline",0);need(fd>=0,"no object staging fd");
+         writeFd(fd,obj);need(lseek(fd,0,SEEK_SET)==0,"seek failed");
+         string temp=target+".XXXXXX";
+         int out=mkstemp(temp.data());need(out>=0,"cannot create output");close(out);
+-        vector<string> args={"gcc","-Wl,--gc-sections","-pthread",dir+adapter+".o","/proc/self/fd/"+to_string(fd)};
++        vector<string> args={"gcc","-Wl,--gc-sections","-pthread"};
++        string input="/proc/self/fd/"+to_string(fd);
++        if(specialize){
++            args.insert(args.end(),{"-std=gnu11","-O3","-march=native","-fPIC","-fwrapv",
++                "-ffunction-sections","-fdata-sections","-I"+dir,"-I"+root+"/../../upstream",
++                "-x","c",input,"-x","none","-s",
++                "-Wl,--build-id=none,--rosegment,-z,nosectionheader,-z,pack-relative-relocs"});
++            if(adapter=="gzword")args.insert(args.end(),{"-DHAVE_HIDDEN","-fvisibility=hidden",
++                "-DRP_FAST_CRC",dir+"word-zutil.o",dir+"queue_trees.o","-l:libdeflate.so.0"});
++        }else args.insert(args.end(),{dir+adapter+".o",input});
+         if(reduction)args.insert(args.end(),{dir+"sqlite3.o","-lm","-ldl","-pthread"});
+         args.insert(args.end(),libs.begin(),libs.end());args.insert(args.end(),{"-o",temp});
+         vector<char*> argv;for(auto& a:args)argv.push_back(a.data());argv.push_back(nullptr);
+diff --git a/raptor/verified/specialize.h b/raptor/verified/specialize.h
+new file mode 100644
+index 0000000..d89fb99
+--- /dev/null
++++ b/raptor/verified/specialize.h
+@@ -0,0 +1,57 @@
++#pragma once
++// Compile the library-facing driver and the checked transform together.
++// The generated source contains only fixed tokens and decimal constants.
++// In particular, neither the source function name nor SQL becomes C syntax.
++inline string specializedUnit(const Pipeline& f,const Plan& p){
++    const auto& s=f.schedule;
++    bool fold=p.mode==Plan::Fold;
++    need(fold||p.mode==Plan::InPlace,"expected pipeline transform");
++    need(f.adapter=="sql"||f.adapter=="av"||f.adapter=="gz"||
++         f.adapter=="gzword"||f.adapter=="fastgz"||f.adapter=="members","unknown driver");
++    ostringstream out;
++    out<<"#define _GNU_SOURCE\n#include \"contract.h\"\n#include <immintrin.h>\n"
++       <<"const struct Schedule raptor_schedule={"<<s.first<<","<<s.second<<","
++       <<s.tile<<","<<s.reverse<<",{";
++    for(unsigned char c:s.query){out<<unsigned(c)<<",";if(!c)break;}
++    out<<"},"<<s.policy<<"};\n";
++    // Same node order as the standalone emitter. Use unaligned accesses,
++    // since columns and slices into a rolling tile can start at any byte.
++    static const char* op[]={"min_epu8","max_epu8","avg_epu8","adds_epu8","subs_epu8",
++                             "and_si512","or_si512","xor_si512","add_epi8","sub_epi8"};
++    auto transform=[&](bool tail){
++        const char* load=tail?"_mm512_maskz_loadu_epi8(mask,":"_mm512_loadu_si512(";
++        out<<"__m512i v0="<<load<<"a+i), v1="<<load<<"b+i);\n";
++        int dst=2;
++        for(auto [k,a,b]:p.nodes){
++            need(k>=0&&k<10&&a>=0&&b>=0&&a<dst&&b<dst&&dst<8,"instruction range");
++            out<<"__m512i v"<<dst++<<"=_mm512_"<<op[k]<<"(v"<<a<<",v"<<b<<");\n";
++        }
++        for(int r:p.result)need(r>=0&&r<dst,"result range");
++        if(fold){
++            out<<"sum=_mm512_add_epi64(sum,_mm512_sad_epu8(v"<<p.result[0]<<",v"<<p.result[1]<<"));\n";
++        }else{
++            for(int lane=0;lane<2;lane++)
++                out<<(tail?"_mm512_mask_storeu_epi8(":"_mm512_storeu_si512(")
++                   <<(lane?"b":"a")<<"+i,"<<(tail?"mask,":"")<<"v"<<p.result[lane]<<");\n";
++        }
++    };
++    out<<"static inline __attribute__((always_inline)) long rp_apply(U*a,U*b,long n){\n"
++       <<"if(!a||!b||(unsigned long)n-1>=262144)return -1;\n";
++    if(fold){
++        need(optimal::candidate(p.programs[0],0)==optimal::candidate(p.programs[1],0),"non-neutral tail");
++        out<<"__m512i sum=_mm512_setzero_si512();\n";
++    }else{
++        out<<"if((uintptr_t)a-(uintptr_t)b+n-1<2*(uintptr_t)n-1)return -1;\n";
++    }
++    // GCC can remove the tail at a constant call site. Keep a guarded
++    // remainder for short final tiles, odd-width images and dynamic rows.
++    out<<"long i=0;\n#pragma GCC unroll "<<(fold||p.vectorStep==256?4:2)<<"\n"
++       <<"for(;i+64<=n;i+=64){\n";
++    transform(false);
++    out<<"}\nif(i<n){__mmask64 mask=(1ULL<<(n-i))-1;\n";
++    transform(true);
++    out<<"}\nreturn "<<(fold?"_mm512_reduce_add_epi64(sum)":"0")<<";}\n"
++       <<"#define "<<(fold?"raptor_fold":"raptor_inplace")<<" rp_apply\n"
++       <<"#include \""<<(f.adapter=="gzword"?"strict":f.adapter)<<".c\"\n";
++    return out.str();
++}

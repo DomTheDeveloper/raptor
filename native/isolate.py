@@ -22,7 +22,7 @@ def loops(d, writer):
         for app,adapter,lengths in jobs:
             assembly = ['.text']
             for tree,folder,symbol in [('raptor','bin','native_loop'),
-                                       ('tokens','reference','manual_loop')]:
+                                       ('adaptive','reference','manual_loop')]:
                 exe = Path(folder,app+'-native')
                 image = Path(tree,'verified/io',adapter+'.rti').read_bytes()
                 assert image[:8]==b'RIMAGE03'

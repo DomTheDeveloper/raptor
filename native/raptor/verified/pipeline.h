@@ -87,13 +87,22 @@ struct Pipeline {
         need(m.functions.size()>=2&&m.functions[m.functions.size()-2].name==fn,"pipeline function mismatch");
         need(plan.mode==(reduction?Plan::Fold:Plan::InPlace),"incompatible transform and consumer");
     }
-    void link(const string& root,const string& obj,const string& target)const{
+    void link(const string& root,const string& obj,const string& target,bool specialize=false)const{
         string dir=root+"/io/";
         int fd=memfd_create("raptor-pipeline",0);need(fd>=0,"no object staging fd");
         writeFd(fd,obj);need(lseek(fd,0,SEEK_SET)==0,"seek failed");
         string temp=target+".XXXXXX";
         int out=mkstemp(temp.data());need(out>=0,"cannot create output");close(out);
-        vector<string> args={"gcc","-Wl,--gc-sections","-pthread",dir+adapter+".o","/proc/self/fd/"+to_string(fd)};
+        vector<string> args={"gcc","-Wl,--gc-sections","-pthread"};
+        string input="/proc/self/fd/"+to_string(fd);
+        if(specialize){
+            args.insert(args.end(),{"-std=gnu11","-O3","-march=native","-fPIC","-fwrapv",
+                "-ffunction-sections","-fdata-sections","-I"+dir,"-I"+root+"/../../upstream",
+                "-x","c",input,"-x","none","-s",
+                "-Wl,--build-id=none,--rosegment,-z,nosectionheader,-z,pack-relative-relocs"});
+            if(adapter=="gzword")args.insert(args.end(),{"-DHAVE_HIDDEN","-fvisibility=hidden",
+                "-DRP_FAST_CRC",dir+"word-zutil.o",dir+"queue_trees.o","-l:libdeflate.so.0"});
+        }else args.insert(args.end(),{dir+adapter+".o",input});
         if(reduction)args.insert(args.end(),{dir+"sqlite3.o","-lm","-ldl","-pthread"});
         args.insert(args.end(),libs.begin(),libs.end());args.insert(args.end(),{"-o",temp});
         vector<char*> argv;for(auto& a:args)argv.push_back(a.data());argv.push_back(nullptr);

@@ -150,6 +150,7 @@ struct Extract {
 #include "unordered_fold.h"
 #include "kernel_cache.h"
 #include "pipeline.h"
+#include "specialize.h"
 #include "kernel_elf.h"
 #include "image.h"
 // Reject out-of-scope subscripts before the general checker attempts a
@@ -249,7 +250,11 @@ int main(int argc,char**argv){
                     if(symmetric_pair(plan))flow.schedule.policy|=RP_SYMMETRIC;
                 }
             }
-            if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
+            const char* specialize=getenv("RAPTOR_SPECIALIZE");
+            if(specialize&&!strcmp(specialize,"1")){
+                flow.link(root,specializedUnit(flow,plan),argv[2],true);
+                fprintf(stderr,"specialized %s nodes=%zu policy=%u\n",flow.adapter.c_str(),plan.nodes.size(),flow.schedule.policy);
+            }else if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
             fprintf(stderr,"fused %s %s loops=%d->1 tile=%u scratch=%d->0 step=%u\n",flow.adapter.c_str(),
                     flow.fn.c_str(),plan.loops,flow.schedule.tile,plan.spans*262144,plan.vectorStep);
             return 0;

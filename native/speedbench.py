@@ -14,7 +14,7 @@ def binary(app, index):
 
 def build():
     for a in allapps + ['members']:
-        for i, compiler in [(0, 'tokens'), (2, 'raptor')]:
+        for i, compiler in [(0, 'adaptive'), (2, 'raptor')]:
             sp.run([compiler+'/raptorc', 'programs/'+a+'.rap', '--pipeline', binary(a,i)], check=True)
             if a == 'members':
                 cmd = ['gcc','-O3','-march=native','-fPIC','-fwrapv','-ffunction-sections',
@@ -25,11 +25,34 @@ def build():
             else:
                 cmd = [s.replace('raptor/verified/', compiler+'/verified/')
                        for s in build_cmd(a, 'hand', binary(a,i+1))]
-            if i==0:
-                cmd.insert(1,'-DPRIOR_TOKENS')
             sp.run(cmd, check=True)
     sp.run(['ffmpeg','-v','error','-nostdin','-stream_loop','2','-i','work/fresh.mkv',
             '-map','0:v','-c','copy','-y','work/long.mkv'],check=True)
+
+
+def specialize():
+    io = 'raptor/verified/io/'
+    extra = {'sqlite': [io+'sqlite3.o','-lm','-ldl','-pthread'],
+             'video': ['-ldl','-lcrypto','-l:libdeflate.so.0'],
+             'gzip': ['-DRP_FAST_CRC','-DHAVE_HIDDEN','-fvisibility=hidden',io+'word-zutil.o',io+'queue_trees.o','-l:libdeflate.so.0','-lz'],
+             'members': ['-lz','-l:libdeflate.so.0'],
+             'fastgzip': ['-lz','-l:libdeflate.so.0']}
+    stats = {}
+    for a, app in zip(allapps+['members'], [1,2,3,5,4]):
+        manual = ['gcc','-Wl,--gc-sections','-pthread','-std=gnu11','-O3','-march=native',
+                  '-fPIC','-fwrapv','-ffunction-sections','-fdata-sections','-I'+io,'-Iupstream',
+                  '-DAPP='+str(app), *(['-DPAIR128'] if app!=1 else []),'labs/specialized.c',
+                  '-s','-Wl,--build-id=none,--rosegment,-z,nosectionheader,-z,pack-relative-relocs',
+                  *extra[a],'-o',binary(a,3)]
+        driver = ['raptor/raptorc','programs/'+a+'.rap','--pipeline']
+        for variant, cmd in [('prepared', [*driver, 'work/prepared']),
+                             ('specialized', ['env','RAPTOR_SPECIALIZE=1',*driver,binary(a,2)]),
+                             ('manual',manual)]:
+            stats[a+'-'+variant] = probe(cmd,'build')
+        assert digest('work/prepared') == digest(binary(a,0))
+        assert digest(binary(a,2)) != digest('work/prepared')
+        print('PASS specialized build',a,flush=True)
+    P('work/builds.json').write_text(json.dumps(stats,indent=2)+'\n')
 
 
 def source(a,d):
@@ -142,4 +165,4 @@ def race():
 if __name__ == '__main__':
     if not __debug__:
         sys.exit('Enable Python assertions')
-    {'build':build, 'check':check_workers, 'run':race}[sys.argv[1]]()
+    {'build':build, 'specialize':specialize, 'check':check_workers, 'run':race}[sys.argv[1]]()
