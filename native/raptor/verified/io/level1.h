@@ -72,7 +72,12 @@ static size_t write_job(struct rp_coder *c,const u8 *in,size_t n,u8 *out,
                                 max,MIN(max,32u),&hash,&offset);
             if(len){
                 deflate_choose_match(c,len,offset,false,&seq);
+#ifdef RP_MEMBER_ENCODER
+                // Independent members must reproduce the full level-one dictionary.
+                ht_matchfinder_skip_bytes(&c->p.f.ht_mf,&base,in+1,end,len-1,&hash);
+#else
                 index_tail(&c->p.f.ht_mf,&base,in+1,end,len-1,&hash);
+#endif
                 in+=len;
             }else deflate_choose_literal(c,*in++,false,seq);
         }while(in<limit&&seq<c->p.f.sequences+FAST_SEQ_STORE_LENGTH);

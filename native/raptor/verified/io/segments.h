@@ -14,6 +14,9 @@ struct Segment {
     unsigned n,used;
     uint32_t crc;
     int last;
+#ifdef RP_DRAIN
+    atomic_int complete;
+#endif
 };
 static void deflate_segment(void *arg){
     struct Segment *j=arg;
@@ -34,14 +37,39 @@ struct Queue {
     atomic_uint next;
     atomic_int cancelled;
     sem_t *ready;
-    unsigned count;
+    unsigned count,published;
+    int failed;
     struct Segment jobs[MAX_SEGMENTS];
 };
-static void compress_segments(void *arg){
-    struct Queue *q=arg;
+// Only the calling thread touches stdout, and only after input validation.
+// Workers release ownership of each buffer once and never revisit it.
+static void write_prefix(struct Queue *q){
+    while(!q->failed&&q->published<q->count){
+        struct Segment *j=q->jobs+q->published;
+#ifdef RP_DRAIN
+        if(!atomic_load_explicit(&j->complete,memory_order_acquire))break;
+#endif
+        if(!j->used)break;
+        if(!q->published){
+            U header[]={31,139,8,0,0,0,0,0,cfg.second==1?4:cfg.second==9?2:0,3};
+            if(fwrite(header,1,sizeof header,stdout)!=sizeof header){q->failed=1;break;}
+        }
+        if(fwrite(j->out,1,j->used,stdout)!=j->used){q->failed=1;break;}
+        free(j->out);
+        j->out=NULL;
+        q->published++;
+    }
+}
+static void run_segments(struct Queue *q,int caller){
+#ifndef RP_DRAIN
+    (void)caller;
+#endif
     struct rp_coder *c=new_coder();
     if(!c)return;
     for(;;){
+#ifdef RP_DRAIN
+        if(caller)write_prefix(q);
+#endif
         unsigned i=atomic_fetch_add_explicit(&q->next,1,memory_order_relaxed);
         if(i>=q->count)break;
         if(q->ready){
@@ -50,9 +78,13 @@ static void compress_segments(void *arg){
         }
         q->jobs[i].compressor=c;
         deflate_segment(q->jobs+i);
+#ifdef RP_DRAIN
+        atomic_store_explicit(&q->jobs[i].complete,1,memory_order_release);
+#endif
     }
     free(c);
 }
+static void compress_segments(void *arg){run_segments(arg,0);}
 // Return zero on a speculative failure. The caller then restarts from
 // the original input descriptor. No transformed data is ever reused.
 static int split_stream(U *data,unsigned n,unsigned lanes,const struct Early *e){
@@ -95,7 +127,7 @@ static int split_stream(U *data,unsigned n,unsigned lanes,const struct Early *e)
         if(!inflate_early(e,&producer))atomic_store(&q.cancelled,1);
         for(unsigned i=producer.released;i<parts;i++)release_slot(ready+i);
     }
-    if(!atomic_load(&q.cancelled))compress_segments(&q);
+    if(!atomic_load(&q.cancelled))run_segments(&q,1);
     for(unsigned i=0;i+1<lanes;i++)shutdown_worker(workers+i);
     if(e)for(unsigned i=0;i<parts;i++)sem_destroy(ready+i);
     int result=0;
@@ -106,19 +138,12 @@ static int split_stream(U *data,unsigned n,unsigned lanes,const struct Early *e)
         if(!j->used)valid=0;
         trailer[0]=crc32_combine(trailer[0],j->crc,j->n);
     }
-    if(valid){
-        // The native target is little endian Linux x86-64.
-        U header[]={31,139,8,0,0,0,0,0,cfg.second==1?4:cfg.second==9?2:0,3};
-        result=-1;
-        if(fwrite(header,1,sizeof header,stdout)!=sizeof header)goto done;
-        for(unsigned i=0;i<parts;i++){
-            struct Segment *j=jobs+i;
-            if(fwrite(j->out,1,j->used,stdout)!=j->used)goto done;
-        }
-        if(fwrite(trailer,1,sizeof trailer,stdout)==sizeof trailer&&
-           !fflush(stdout)&&!ferror(stdout))result=1;
-    }
-done:
+    // A failed speculation can only be replayed before the first write.
+    if(valid)write_prefix(&q);
+    if(q.failed||q.published)result=-1;
+    if(valid&&!q.failed&&q.published==parts&&
+       fwrite(trailer,1,sizeof trailer,stdout)==sizeof trailer&&
+       !fflush(stdout)&&!ferror(stdout))result=1;
     for(unsigned i=0;i<parts;i++)free(jobs[i].out);
     return result;
 }

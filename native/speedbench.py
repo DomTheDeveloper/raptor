@@ -14,7 +14,7 @@ def binary(app, index):
 
 def build():
     for a in allapps + ['members']:
-        for i, compiler in [(0, 'specialized'), (2, 'raptor')]:
+        for i, compiler in [(0, 'wide'), (2, 'raptor')]:
             sp.run([compiler+'/raptorc', 'programs/'+a+'.rap', '--pipeline', binary(a,i)], check=True)
             if a == 'members':
                 cmd = ['gcc','-O3','-march=native','-fPIC','-fwrapv','-ffunction-sections',
@@ -36,8 +36,8 @@ def specialize():
     previous = P('work/previous-control.c')
     previous.write_text(P('labs/specialized.c').read_text().replace(
         '#include "manual.c"', P('labs/manual.c').read_text()).replace(
-        '../raptor/verified/', '../specialized/verified/'))
-    compile_drivers('specialized',0,str(previous))
+        '../raptor/verified/', '../wide/verified/'))
+    compile_drivers('wide',0,str(previous))
     compile_drivers('raptor',2,'labs/specialized.c')
 
 
@@ -48,10 +48,13 @@ def compile_drivers(tree,index,control):
              'gzip': ['-DRP_FAST_CRC','-DHAVE_HIDDEN','-fvisibility=hidden',io+'word-zutil.o',io+'queue_trees.o','-l:libdeflate.so.0','-lz'],
              'members': ['-lz','-l:libdeflate.so.0'],
              'fastgzip': ['-lz','-l:libdeflate.so.0']}
+    extra['gzip'].append('-DRP_WIDE_MATCH')
+    for name in ('members','fastgzip'):
+        extra[name].append('-DRP_WIDE_COPY')
     if index == 2:
-        extra['gzip'].append('-DRP_WIDE_MATCH')
-        for name in ('members','fastgzip'):
-            extra[name].append('-DRP_WIDE_COPY')
+        if os.environ.get('RAPTOR_MEMBER_ENCODER') == '1':
+            extra['members'].append('-DRP_MEMBER_ENCODER')
+        extra['fastgzip'].append('-DRP_DRAIN')
     stats = {}
     for a, app in zip(allapps+['members'], [1,2,3,5,4]):
         manual = ['gcc','-Wl,--gc-sections','-pthread','-std=gnu11','-O3','-march=native',

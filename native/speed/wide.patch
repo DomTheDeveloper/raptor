@@ -1,0 +1,270 @@
+diff --git a/raptor/verified/Makefile b/raptor/verified/Makefile
+index 6da84a0..8f606c9 100644
+--- a/raptor/verified/Makefile
++++ b/raptor/verified/Makefile
+@@ -50,7 +50,7 @@ io/fastgz.o: io/segments.h io/inflate.h io/block.h io/gz.c io/gzinput.h
+ io/sql.o: io/scan.h io/partition.h
+ io/sql.o io/gz.o io/members.o io/av.o io/fastgz.o: io/parallel.h
+ io/fastgz.o io/gz.o: io/encode.h
+-io/members.o: io/block.h io/inflate.h io/release.h $(wildcard $(DEFLATE)/*.h $(DEFLATE)/lib/*.h)
++io/members.o: io/block.h io/inflate.h io/release.h $(wildcard $(DEFLATE)/*.h $(DEFLATE)/lib/*.h) io/level1.h io/member_encoder.h
+ io/av.o io/fastgz.o io/members.o: io/scratch.h
+ 
+ # Private encoder for the checked strict level-one pipeline. The system
+diff --git a/raptor/verified/io/level1.h b/raptor/verified/io/level1.h
+index 2b5615a..b23054f 100644
+--- a/raptor/verified/io/level1.h
++++ b/raptor/verified/io/level1.h
+@@ -72,7 +72,12 @@ static size_t write_job(struct rp_coder *c,const u8 *in,size_t n,u8 *out,
+                                 max,MIN(max,32u),&hash,&offset);
+             if(len){
+                 deflate_choose_match(c,len,offset,false,&seq);
++#ifdef RP_MEMBER_ENCODER
++                // Independent members must reproduce the full level-one dictionary.
++                ht_matchfinder_skip_bytes(&c->p.f.ht_mf,&base,in+1,end,len-1,&hash);
++#else
+                 index_tail(&c->p.f.ht_mf,&base,in+1,end,len-1,&hash);
++#endif
+                 in+=len;
+             }else deflate_choose_literal(c,*in++,false,seq);
+         }while(in<limit&&seq<c->p.f.sequences+FAST_SEQ_STORE_LENGTH);
+diff --git a/raptor/verified/io/member_encoder.h b/raptor/verified/io/member_encoder.h
+new file mode 100644
+index 0000000..66a5a25
+--- /dev/null
++++ b/raptor/verified/io/member_encoder.h
+@@ -0,0 +1,28 @@
++#pragma once
++// A private encoder is only selected for the checked level-one plan.
++// Keep each worker's dictionary private and reset it for every member.
++#ifdef RP_MEMBER_ENCODER
++typedef struct rp_coder MemberCoder;
++static MemberCoder *member_new(void){return new_coder();}
++static void member_free(MemberCoder *c){free(c);}
++static size_t member_bound(MemberCoder *c,size_t n){
++    (void)c;
++    return n+n/100+128+18;
++}
++static size_t member_encode(MemberCoder *c,U *in,unsigned n,U *out,size_t cap){
++    if(cap<24)return 0;
++    size_t bytes=write_job(c,in,n,out+10,cap-18,1);
++    if(!bytes)return 0;
++    const U header[]={31,139,8,0,0,0,0,0,4,255};
++    uint32_t trailer[]={libdeflate_crc32(0,in,n),n};
++    memcpy(out,header,sizeof header);
++    memcpy(out+10+bytes,trailer,sizeof trailer);
++    return bytes+18;
++}
++#else
++typedef struct libdeflate_compressor MemberCoder;
++static MemberCoder *member_new(void){return libdeflate_alloc_compressor(cfg.second);}
++#define member_free libdeflate_free_compressor
++#define member_bound libdeflate_gzip_compress_bound
++#define member_encode libdeflate_gzip_compress
++#endif
+diff --git a/raptor/verified/io/members.c b/raptor/verified/io/members.c
+index 97c00fe..d85bac2 100644
+--- a/raptor/verified/io/members.c
++++ b/raptor/verified/io/members.c
+@@ -1,9 +1,13 @@
+ #define _GNU_SOURCE
++#ifdef RP_MEMBER_ENCODER
++#include "level1.h"
++#endif
+ #include "private_decoder.h"
+ #include "gzinput.h"
+ #include "block.h"
+ #include "parallel.h"
+ #include <stdatomic.h>
++#include "member_encoder.h"
+ 
+ // Independent jobs claim a pair once. Each writes to a distinct output
+ // slot, so a slow pair never delays dispatch to an idle compressor.
+@@ -22,7 +26,7 @@ struct Batch {
+ 
+ struct Member {
+     struct Worker worker;
+-    struct libdeflate_compressor *compressor;
++    MemberCoder *compressor;
+     U *input,*output;
+     size_t cap,len;
+     struct Batch *batch;
+@@ -32,7 +36,7 @@ static void compress_pair(void *arg){
+     unsigned n=cfg.first;
+     m->len=0;
+     if(raptor_inplace(m->input+cfg.reverse*n,m->input+(1-cfg.reverse)*n,n))return;
+-    m->len=libdeflate_gzip_compress(m->compressor,m->input,2*n,m->output,m->cap);
++    m->len=member_encode(m->compressor,m->input,2*n,m->output,m->cap);
+ }
+ static void drain_ready(struct Batch *b){
+     while(!b->failed&&b->published<b->count){
+@@ -97,9 +101,9 @@ int main(int argc,char**argv){
+     batch.count=size/(2*n);batch.data=blockdata;
+     for(unsigned i=0;i<lanes;i++){
+         struct Member *m=&jobs[i];
+-        m->compressor=libdeflate_alloc_compressor(cfg.second);
++        m->compressor=member_new();
+         if(!m->compressor)goto done;
+-        m->cap=libdeflate_gzip_compress_bound(m->compressor,2*n);
++        m->cap=member_bound(m->compressor,2*n);
+         if(!m->cap)goto done;
+         if(!i&&lanes>1&&batch.count>=lanes&&batch.count<=256&&
+            m->cap<=(20u<<20)/batch.count){
+@@ -150,7 +154,7 @@ done:
+     for(unsigned i=0;i<lanes;i++){
+         struct Member *m=&jobs[i];
+         shutdown_worker(&m->worker);
+-        if(m->compressor)libdeflate_free_compressor(m->compressor);
++        if(m->compressor)member_free(m->compressor);
+         free(m->output);
+     }
+     if(s){
+diff --git a/raptor/verified/io/release.h b/raptor/verified/io/release.h
+index dd5e2cb..0137cc5 100644
+--- a/raptor/verified/io/release.h
++++ b/raptor/verified/io/release.h
+@@ -14,9 +14,9 @@ static int early_members(FILE *file,unsigned lanes){
+         if(sem_init(ready+initialized,0,0))goto done;
+     for(unsigned i=0;i<lanes;i++){
+         struct Member *m=jobs+i;
+-        m->compressor=libdeflate_alloc_compressor(cfg.second);
++        m->compressor=member_new();
+         if(!m->compressor)goto done;
+-        m->cap=libdeflate_gzip_compress_bound(m->compressor,step);
++        m->cap=member_bound(m->compressor,step);
+         if(!m->cap||m->cap>(20u<<20)/b.count)goto done;
+         m->batch=&b;
+         if(!i){
+@@ -43,7 +43,7 @@ static int early_members(FILE *file,unsigned lanes){
+ done:
+     for(unsigned i=0;i<lanes;i++){
+         shutdown_worker(&jobs[i].worker);
+-        if(jobs[i].compressor)libdeflate_free_compressor(jobs[i].compressor);
++        if(jobs[i].compressor)member_free(jobs[i].compressor);
+     }
+     while(initialized)sem_destroy(ready+--initialized);
+     pthread_mutex_destroy(&b.writer);
+diff --git a/raptor/verified/io/segments.h b/raptor/verified/io/segments.h
+index 1416ee5..da5f608 100644
+--- a/raptor/verified/io/segments.h
++++ b/raptor/verified/io/segments.h
+@@ -14,6 +14,9 @@ struct Segment {
+     unsigned n,used;
+     uint32_t crc;
+     int last;
++#ifdef RP_DRAIN
++    atomic_int complete;
++#endif
+ };
+ static void deflate_segment(void *arg){
+     struct Segment *j=arg;
+@@ -34,14 +37,39 @@ struct Queue {
+     atomic_uint next;
+     atomic_int cancelled;
+     sem_t *ready;
+-    unsigned count;
++    unsigned count,published;
++    int failed;
+     struct Segment jobs[MAX_SEGMENTS];
+ };
+-static void compress_segments(void *arg){
+-    struct Queue *q=arg;
++// Only the calling thread touches stdout, and only after input validation.
++// Workers release ownership of each buffer once and never revisit it.
++static void write_prefix(struct Queue *q){
++    while(!q->failed&&q->published<q->count){
++        struct Segment *j=q->jobs+q->published;
++#ifdef RP_DRAIN
++        if(!atomic_load_explicit(&j->complete,memory_order_acquire))break;
++#endif
++        if(!j->used)break;
++        if(!q->published){
++            U header[]={31,139,8,0,0,0,0,0,cfg.second==1?4:cfg.second==9?2:0,3};
++            if(fwrite(header,1,sizeof header,stdout)!=sizeof header){q->failed=1;break;}
++        }
++        if(fwrite(j->out,1,j->used,stdout)!=j->used){q->failed=1;break;}
++        free(j->out);
++        j->out=NULL;
++        q->published++;
++    }
++}
++static void run_segments(struct Queue *q,int caller){
++#ifndef RP_DRAIN
++    (void)caller;
++#endif
+     struct rp_coder *c=new_coder();
+     if(!c)return;
+     for(;;){
++#ifdef RP_DRAIN
++        if(caller)write_prefix(q);
++#endif
+         unsigned i=atomic_fetch_add_explicit(&q->next,1,memory_order_relaxed);
+         if(i>=q->count)break;
+         if(q->ready){
+@@ -50,9 +78,13 @@ static void compress_segments(void *arg){
+         }
+         q->jobs[i].compressor=c;
+         deflate_segment(q->jobs+i);
++#ifdef RP_DRAIN
++        atomic_store_explicit(&q->jobs[i].complete,1,memory_order_release);
++#endif
+     }
+     free(c);
+ }
++static void compress_segments(void *arg){run_segments(arg,0);}
+ // Return zero on a speculative failure. The caller then restarts from
+ // the original input descriptor. No transformed data is ever reused.
+ static int split_stream(U *data,unsigned n,unsigned lanes,const struct Early *e){
+@@ -95,7 +127,7 @@ static int split_stream(U *data,unsigned n,unsigned lanes,const struct Early *e)
+         if(!inflate_early(e,&producer))atomic_store(&q.cancelled,1);
+         for(unsigned i=producer.released;i<parts;i++)release_slot(ready+i);
+     }
+-    if(!atomic_load(&q.cancelled))compress_segments(&q);
++    if(!atomic_load(&q.cancelled))run_segments(&q,1);
+     for(unsigned i=0;i+1<lanes;i++)shutdown_worker(workers+i);
+     if(e)for(unsigned i=0;i<parts;i++)sem_destroy(ready+i);
+     int result=0;
+@@ -106,19 +138,12 @@ static int split_stream(U *data,unsigned n,unsigned lanes,const struct Early *e)
+         if(!j->used)valid=0;
+         trailer[0]=crc32_combine(trailer[0],j->crc,j->n);
+     }
+-    if(valid){
+-        // The native target is little endian Linux x86-64.
+-        U header[]={31,139,8,0,0,0,0,0,cfg.second==1?4:cfg.second==9?2:0,3};
+-        result=-1;
+-        if(fwrite(header,1,sizeof header,stdout)!=sizeof header)goto done;
+-        for(unsigned i=0;i<parts;i++){
+-            struct Segment *j=jobs+i;
+-            if(fwrite(j->out,1,j->used,stdout)!=j->used)goto done;
+-        }
+-        if(fwrite(trailer,1,sizeof trailer,stdout)==sizeof trailer&&
+-           !fflush(stdout)&&!ferror(stdout))result=1;
+-    }
+-done:
++    // A failed speculation can only be replayed before the first write.
++    if(valid)write_prefix(&q);
++    if(q.failed||q.published)result=-1;
++    if(valid&&!q.failed&&q.published==parts&&
++       fwrite(trailer,1,sizeof trailer,stdout)==sizeof trailer&&
++       !fflush(stdout)&&!ferror(stdout))result=1;
+     for(unsigned i=0;i<parts;i++)free(jobs[i].out);
+     return result;
+ }
+diff --git a/raptor/verified/specialize.h b/raptor/verified/specialize.h
+index 2f45f84..9a20ccd 100644
+--- a/raptor/verified/specialize.h
++++ b/raptor/verified/specialize.h
+@@ -14,6 +14,13 @@ inline string specializedUnit(const Pipeline& f,const Plan& p){
+     if((s.policy&RP_RELEASE)&&(f.adapter=="fastgz"||f.adapter=="members"))
+         out<<"#define RP_WIDE_COPY 1\n";
+     if(f.adapter=="gzword"&&(s.policy&RP_TOKENS))out<<"#define RP_WIDE_MATCH 1\n";
++    // Inlining the level-one encoder increases text size. Keep this trial
++    // opt-in until there is a repeatable end-to-end gain over the shared library.
++    const char *encoder=getenv("RAPTOR_MEMBER_ENCODER");
++    if(encoder&&!strcmp(encoder,"1")&&f.adapter=="members"&&s.second==1&&
++       s.first>=65536&&s.first<=262144)
++        out<<"#define RP_MEMBER_ENCODER 1\n";
++    if(f.adapter=="fastgz"&&(s.policy&RP_JOIN))out<<"#define RP_DRAIN 1\n";
+     out<<"#define _GNU_SOURCE\n#include \"contract.h\"\n#include <immintrin.h>\n"
+        <<"const struct Schedule raptor_schedule={"<<s.first<<","<<s.second<<","
+        <<s.tile<<","<<s.reverse<<",{";

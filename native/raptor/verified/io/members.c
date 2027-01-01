@@ -1,9 +1,13 @@
 #define _GNU_SOURCE
+#ifdef RP_MEMBER_ENCODER
+#include "level1.h"
+#endif
 #include "private_decoder.h"
 #include "gzinput.h"
 #include "block.h"
 #include "parallel.h"
 #include <stdatomic.h>
+#include "member_encoder.h"
 
 // Independent jobs claim a pair once. Each writes to a distinct output
 // slot, so a slow pair never delays dispatch to an idle compressor.
@@ -22,7 +26,7 @@ struct Batch {
 
 struct Member {
     struct Worker worker;
-    struct libdeflate_compressor *compressor;
+    MemberCoder *compressor;
     U *input,*output;
     size_t cap,len;
     struct Batch *batch;
@@ -32,7 +36,7 @@ static void compress_pair(void *arg){
     unsigned n=cfg.first;
     m->len=0;
     if(raptor_inplace(m->input+cfg.reverse*n,m->input+(1-cfg.reverse)*n,n))return;
-    m->len=libdeflate_gzip_compress(m->compressor,m->input,2*n,m->output,m->cap);
+    m->len=member_encode(m->compressor,m->input,2*n,m->output,m->cap);
 }
 static void drain_ready(struct Batch *b){
     while(!b->failed&&b->published<b->count){
@@ -97,9 +101,9 @@ int main(int argc,char**argv){
     batch.count=size/(2*n);batch.data=blockdata;
     for(unsigned i=0;i<lanes;i++){
         struct Member *m=&jobs[i];
-        m->compressor=libdeflate_alloc_compressor(cfg.second);
+        m->compressor=member_new();
         if(!m->compressor)goto done;
-        m->cap=libdeflate_gzip_compress_bound(m->compressor,2*n);
+        m->cap=member_bound(m->compressor,2*n);
         if(!m->cap)goto done;
         if(!i&&lanes>1&&batch.count>=lanes&&batch.count<=256&&
            m->cap<=(20u<<20)/batch.count){
@@ -150,7 +154,7 @@ done:
     for(unsigned i=0;i<lanes;i++){
         struct Member *m=&jobs[i];
         shutdown_worker(&m->worker);
-        if(m->compressor)libdeflate_free_compressor(m->compressor);
+        if(m->compressor)member_free(m->compressor);
         free(m->output);
     }
     if(s){

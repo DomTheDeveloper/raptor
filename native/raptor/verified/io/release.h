@@ -14,9 +14,9 @@ static int early_members(FILE *file,unsigned lanes){
         if(sem_init(ready+initialized,0,0))goto done;
     for(unsigned i=0;i<lanes;i++){
         struct Member *m=jobs+i;
-        m->compressor=libdeflate_alloc_compressor(cfg.second);
+        m->compressor=member_new();
         if(!m->compressor)goto done;
-        m->cap=libdeflate_gzip_compress_bound(m->compressor,step);
+        m->cap=member_bound(m->compressor,step);
         if(!m->cap||m->cap>(20u<<20)/b.count)goto done;
         m->batch=&b;
         if(!i){
@@ -43,7 +43,7 @@ static int early_members(FILE *file,unsigned lanes){
 done:
     for(unsigned i=0;i<lanes;i++){
         shutdown_worker(&jobs[i].worker);
-        if(jobs[i].compressor)libdeflate_free_compressor(jobs[i].compressor);
+        if(jobs[i].compressor)member_free(jobs[i].compressor);
     }
     while(initialized)sem_destroy(ready+--initialized);
     pthread_mutex_destroy(&b.writer);

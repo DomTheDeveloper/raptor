@@ -1,0 +1,111 @@
+Verified 207 source files in wide
+Verified 207 source files in specialized
+Verified 206 source files in adaptive
+Verified 204 source files in tokens
+Verified 203 source files in overlap
+Verified 202 source files in staged
+Verified 199 source files in locked
+Verified 195 source files in prior
+Verified 193 source files in anchor
+Verified 191 source files in checkpoint
+Verified 189 source files in previous
+Verified 188 source files in before
+PASS opt-in encoder matches scored trial
+PASS compiled defaults match the trial except for both restored member executables
+PASS specialized build wide sqlite
+PASS specialized build wide video
+PASS specialized build wide gzip
+PASS specialized build wide fastgzip
+PASS specialized build wide members
+PASS specialized build raptor sqlite
+PASS specialized build raptor video
+PASS specialized build raptor gzip
+PASS specialized build raptor fastgzip
+PASS specialized build raptor members
+PASS worker settings and exact bytes members
+PASS worker settings and exact bytes gzip
+PASS worker settings and exact bytes video
+PASS unmatched 4K packet
+PASS late input and output failures members
+PASS late input and output failures gzip
+PASS late input and output failures fastgzip
+PASS specialized SQL fold on 131 rows including every mask length and the maximum
+PASS specialized asymmetric map, odd width and 1/4 workers gzip 1
+PASS specialized asymmetric map, odd width and 1/4 workers gzip 6
+PASS specialized asymmetric map, odd width and 1/4 workers members 1
+PASS specialized asymmetric map, odd width and 1/4 workers fastgzip 1
+PASS four rejected programs preserve the previous executable
+PASS gzip contracts 1 pairs
+PASS gzip contracts 3 pairs
+PASS gzip contracts 4 pairs
+PASS gzip contracts 5 pairs
+PASS gzip contracts 7 pairs
+PASS gzip contracts 11 pairs
+PASS gzip contracts 16 pairs
+PASS gzip contracts 31 pairs
+PASS gzip contracts 32 pairs
+PASS gzip contracts 33 pairs
+PASS 10 generated vector operations on all 65536 input pairs, both operand orders and masked tails
+PASS 1362686 positions, 530 guard configurations, bounds, null, aliases, sum and output bytes
+PASS 220 private decodes and undersized destination checks
+PASS 178 queued raw deflate streams matched zlib 1.4
+PASS 160 byte-identical level-one members and short destination checks
+PASS no speculative publication on CRC failure and ordered segment release
+PASS balanced block 1
+PASS balanced block 2
+PASS balanced block 3
+PASS balanced block 4
+PASS balanced block 5
+PASS balanced block 6
+PASS balanced block 7
+PASS balanced block 8
+PASS balanced block 9
+PASS balanced block 10
+PASS balanced block 11
+PASS balanced block 12
+PASS balanced block 13
+PASS balanced block 14
+PASS balanced block 15
+PASS balanced block 16
+PASS balanced block 17
+PASS balanced block 18
+PASS balanced block 19
+PASS balanced block 20
+PASS confirmation block 1
+PASS confirmation block 2
+PASS confirmation block 3
+PASS confirmation block 4
+PASS confirmation block 5
+PASS confirmation block 6
+PASS confirmation block 7
+PASS confirmation block 8
+PASS confirmation block 9
+PASS confirmation block 10
+PASS confirmation block 11
+PASS confirmation block 12
+PASS confirmation block 13
+PASS confirmation block 14
+PASS confirmation block 15
+PASS confirmation block 16
+PASS confirmation block 17
+PASS confirmation block 18
+PASS confirmation block 19
+PASS confirmation block 20
+PASS identical inputs and frozen reference executables against archived manifest
+PASS 3520 records, 80 per variant per input, 20 in each position
+PASS 480 batches in the isolated loop comparison
+| sqlite-base | 10.61 | SQL step | 6.51 | — | — |
+| sqlite-fresh | 14.03 | SQL step | 9.38 | — | — |
+| video-base | 71.56 | FFmpeg load | 27.83 | Map and digest | 23.35 |
+| video-fresh | 91.51 | Map and digest | 34.30 | FFmpeg load | 30.31 |
+| gzip-base | 51.39 | Tokenize | 28.79 | Block flush | 8.72 |
+| gzip-fresh | 44.12 | Tokenize | 18.03 | Stream inflate | 12.19 |
+| fastgzip-base | 32.97 | Encode | 26.00 | Early inflate | 1.60 |
+| fastgzip-fresh | 34.44 | Encode | 22.39 | Early inflate | 4.25 |
+| members-base | 41.53 | Encode | 34.42 | Early inflate | 1.71 |
+| members-fresh | 44.01 | Encode | 33.88 | Early inflate | 4.26 |
+| video-long | 88.34 | Map and digest | 34.33 | FFmpeg load | 29.89 |
+PASS all input and output digests and byte counts match the prior archive in both experiments
+PASS only Fast gzip changed from the prior specialized binaries under the default policy
+PASS only member executables differ between the trial and the shipping defaults
+PASS 10560 scored launches and 264 phase measurements across both configurations

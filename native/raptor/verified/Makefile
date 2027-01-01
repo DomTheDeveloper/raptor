@@ -50,7 +50,7 @@ io/fastgz.o: io/segments.h io/inflate.h io/block.h io/gz.c io/gzinput.h
 io/sql.o: io/scan.h io/partition.h
 io/sql.o io/gz.o io/members.o io/av.o io/fastgz.o: io/parallel.h
 io/fastgz.o io/gz.o: io/encode.h
-io/members.o: io/block.h io/inflate.h io/release.h $(wildcard $(DEFLATE)/*.h $(DEFLATE)/lib/*.h)
+io/members.o: io/block.h io/inflate.h io/release.h $(wildcard $(DEFLATE)/*.h $(DEFLATE)/lib/*.h) io/level1.h io/member_encoder.h
 io/av.o io/fastgz.o io/members.o: io/scratch.h
 
 # Private encoder for the checked strict level-one pipeline. The system

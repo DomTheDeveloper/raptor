@@ -14,7 +14,35 @@ static void emit(const Plan& plan,const string& name){
            "long %s(U*a,U*b,long n){return %s_inline(a,b,n);}\n",
            name.c_str(),unit.substr(start,end-start).c_str(),name.c_str(),name.c_str());
 }
+static void check_encoder_policy(){
+    Pipeline f{};
+    Plan p{};
+    p.mode=Plan::InPlace;
+    p.vectorStep=256;
+    p.result[0]=0;p.result[1]=1;
+    auto enabled=[&](const char *flag){
+        return specializedUnit(f,p).find(flag)!=string::npos;
+    };
+    f.adapter="members";f.schedule.first=65536;f.schedule.second=1;
+    unsetenv("RAPTOR_MEMBER_ENCODER");
+    need(!enabled("#define RP_MEMBER_ENCODER "),"unexpected private encoder");
+    setenv("RAPTOR_MEMBER_ENCODER","1",1);
+    for(unsigned level:{1u,2u,6u,9u})for(unsigned width:{1u,65535u,65536u,65537u,262144u}){
+        f.schedule.first=width;f.schedule.second=level;
+        need(enabled("#define RP_MEMBER_ENCODER ")==(level==1&&width>=65536),
+             "wrong gzip member encoder");
+        need(!enabled("#define RP_DRAIN "),"member selected segment writer");
+    }
+    f.adapter="fastgz";f.schedule.second=1;
+    for(unsigned policy:{0u,unsigned(RP_JOIN),unsigned(RP_JOIN|RP_RELEASE)}){
+        f.schedule.policy=policy;
+        need(enabled("#define RP_DRAIN ")==bool(policy&RP_JOIN),"wrong segment writer");
+        need(!enabled("#define RP_MEMBER_ENCODER "),"segment selected member encoder");
+    }
+}
 int main(){
+    check_encoder_policy();
+    unsetenv("RAPTOR_MEMBER_ENCODER");
     puts("#include <immintrin.h>\n#include <stdint.h>\ntypedef unsigned char U;");
     for(string file:{"stream","fold"}){
         string input=readPath("labs/"+file+".rap",1<<20);

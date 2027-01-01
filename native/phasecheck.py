@@ -24,7 +24,7 @@ sites = [
     ('Early inflate', [(f,'inflate_early(e,&producer)' if f=='segments.h'
                         else 'inflate_early(&e,&producer)') for f in ('segments.h','release.h')]),
     ('Encode', [('segments.h','write_job(j->compressor,j->data,j->n,j->out,cap,j->last)'),
-                ('members.c','libdeflate_gzip_compress(m->compressor,m->input,2*n,m->output,m->cap)')])
+                ('members.c','member_encode(m->compressor,m->input,2*n,m->output,m->cap)')])
 ]
 names = ['Process']+[name for name,_ in sites]
 

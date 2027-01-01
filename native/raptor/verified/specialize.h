@@ -14,6 +14,13 @@ inline string specializedUnit(const Pipeline& f,const Plan& p){
     if((s.policy&RP_RELEASE)&&(f.adapter=="fastgz"||f.adapter=="members"))
         out<<"#define RP_WIDE_COPY 1\n";
     if(f.adapter=="gzword"&&(s.policy&RP_TOKENS))out<<"#define RP_WIDE_MATCH 1\n";
+    // Inlining the level-one encoder increases text size. Keep this trial
+    // opt-in until there is a repeatable end-to-end gain over the shared library.
+    const char *encoder=getenv("RAPTOR_MEMBER_ENCODER");
+    if(encoder&&!strcmp(encoder,"1")&&f.adapter=="members"&&s.second==1&&
+       s.first>=65536&&s.first<=262144)
+        out<<"#define RP_MEMBER_ENCODER 1\n";
+    if(f.adapter=="fastgz"&&(s.policy&RP_JOIN))out<<"#define RP_DRAIN 1\n";
     out<<"#define _GNU_SOURCE\n#include \"contract.h\"\n#include <immintrin.h>\n"
        <<"const struct Schedule raptor_schedule={"<<s.first<<","<<s.second<<","
        <<s.tile<<","<<s.reverse<<",{";
