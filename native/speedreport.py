@@ -1,15 +1,20 @@
 """Recompute elapsed-time comparisons from matched rounds in work/runs.csv."""
 from speedbench import labels, cases
 from pathlib import Path
-from statistics import median
+from statistics import median, geometric_mean
 import random, csv, json
 
 rng = random.Random(10081)
 rows = list(csv.DictReader(open('work/runs.csv')))
-assert len(rows) == 4*20*len(cases)
+rounds = len(rows)//(len(labels)*len(cases))
+assert rounds and rounds%4==0 and len(rows)==len(labels)*rounds*len(cases)
 table = ['# Native pipeline measurements', '',
          'Median elapsed milliseconds from process launch through exit. Positive percentages mean RAPTOR took less time. The comparison with C uses the current manual kernel and the same runtime.', '',
          '| Input | Prior RAPTOR | Prior C | RAPTOR | C | Time saved vs prior RAPTOR (95% CI) | Time saved vs C (95% CI) |',
+         '|---|---:|---:|---:|---:|---:|---:|']
+heads = ['## Direct RAPTOR and C comparison', '',
+         'C time divided by RAPTOR time gives the speed ratio. Values above 1 favor RAPTOR. Rounds count how often RAPTOR finished first in a matched pair. The two halves use disjoint rounds.', '',
+         '| Input | RAPTOR ms | C ms | Speed ratio | Faster rounds | First half | Second half |',
          '|---|---:|---:|---:|---:|---:|---:|']
 memory = ['## Resource costs', '',
           'Each cell shows prior RAPTOR, current RAPTOR and current C in that order. CPU time includes all threads.', '',
@@ -23,7 +28,8 @@ def savings(ref, current):
         return 100 * (1 - median(y)/median(x))
     sample = []
     for _ in range(5000):
-        idx = rng.choices(range(20),k=20)
+        # Resample balanced blocks together to retain run position and pairing.
+        idx = [4*b+j for b in rng.choices(range(rounds//4),k=rounds//4) for j in range(4)]
         sample.append(pct([ref[i] for i in idx],[current[i] for i in idx]))
     sample.sort()
     return [pct(ref,current),sample[125],sample[4874]]
@@ -38,8 +44,11 @@ for a,d in cases:
     series = {v:sorted((r for r in rows if (r['app'],r['dataset'],r['variant'])==(a,d,v)),
                        key=lambda r:int(r['round'])) for v in labels}
     for seq in series.values():
-        assert [int(r['round']) for r in seq] == list(range(20))
-        assert sorted(int(r['position']) for r in seq) == sorted(list(range(4))*5)
+        assert [int(r['round']) for r in seq] == list(range(rounds))
+        for start in range(0,rounds,4):
+            assert sorted(int(r['position']) for r in seq[start:start+4]) == list(range(4))
+    for j in range(rounds):
+        assert sorted(int(seq[j]['position']) for seq in series.values()) == list(range(4))
     elapsed = {v:[float(r['wall_ms']) for r in seq] for v,seq in series.items()}
     result = {v:{k:median(float(r[k]) for r in seq)
               for k in ('wall_ms','cpu_ms','peak_kib','exe_bytes')} for v,seq in series.items()}
@@ -52,8 +61,32 @@ for a,d in cases:
         costs.append(' / '.join(format(result[v][k],'.2f' if k=='cpu_ms' else '.0f')
                                 for v in ('prior','raptor','c')))
     memory.append('| '+key+' | '+' | '.join(costs)+' |')
+    result['raptor_faster_rounds'] = sum(x<y for x,y in zip(elapsed['raptor'],elapsed['c']))
+    result['c_faster_rounds'] = sum(x>y for x,y in zip(elapsed['raptor'],elapsed['c']))
+    result['rounds'] = rounds
+    half = rounds//2
+    r,c = elapsed['raptor'],elapsed['c']
+    first = median(c[:half])/median(r[:half])
+    second = median(c[half:])/median(r[half:])
+    heads.append(f"| {key} | {median(r):.2f} | {median(c):.2f} | {median(c)/median(r):.3f}× | {result['raptor_faster_rounds']}/{rounds} | {first:.3f}× | {second:.3f}× |")
+    result['half_ratios'] = [first,second]
     summary[key] = result
 Path('work/summary.json').write_text(json.dumps(summary,indent=2)+'\n')
-body = '\n'.join(table+['']+memory)+'\n'
+values = list(summary.values())
+rw = sum(v['vs_c'][0]>0 for v in values)
+cw = sum(v['vs_c'][0]<0 for v in values)
+unclear = sum(v['vs_c'][1]<=0<=v['vs_c'][2] for v in values)
+rf = sum(v['raptor_faster_rounds'] for v in values)
+cf = sum(v['c_faster_rounds'] for v in values)
+ratio = geometric_mean(v['raptor']['wall_ms']/v['c']['wall_ms'] for v in values)
+prior = geometric_mean(v['raptor']['wall_ms']/v['prior']['wall_ms'] for v in values)
+table[2:2] = [
+    f"RAPTOR had the lower median on **{rw}** inputs and C on **{cw}**. The 95% intervals included zero on **{unclear} of {len(values)}** inputs.",
+    '',
+    f"Across {len(values)*rounds} matched pairs, RAPTOR finished first {rf} times and C finished first {cf} times. Exact ties numbered {len(values)*rounds-rf-cf}.",
+    '',
+    f"The geometric mean of RAPTOR elapsed time divided by C elapsed time was {ratio:.4f}×. Relative to prior RAPTOR it was {prior:.4f}×. Each input receives equal weight.",
+    '']
+body = '\n'.join(table+['']+heads+['']+memory)+'\n'
 Path('work/results.md').write_text(body)
 print(body)

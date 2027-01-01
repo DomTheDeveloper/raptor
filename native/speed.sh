@@ -19,3 +19,4 @@ python3 segmentcheck.py
 bash sanity.sh
 python3 speedbench.py run
 python3 speedreport.py
+python3 kernelrace.py

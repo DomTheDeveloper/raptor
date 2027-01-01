@@ -1,5 +1,7 @@
 # Native execution changes after 239289f
 
+The [full paired rerun against hand-written C](paired/results.md) supersedes the development timings below. See [the measurement method](paired/README.md) for scope and reproducibility.
+
 ## What changed
 
 - The grayscale PNG decoder asks Linux for transparent huge pages on the aligned interior of large decode buffers. The scratch budget for full decoded planes is now 48 MiB. That permits three simultaneous pairs of 3840×2160 PNG frames. The RSS of the whole process includes packets, library state and other allocations.
@@ -30,4 +32,4 @@ The Fast gzip path traded more CPU time for lower elapsed time. On the 8 MiB cas
 
 From native/, run `python3 baseline.py` and `bash check-adapters.sh` for the portable compression checks. They exercise the production C adapters with a scalar test kernel, including irregular pair counts, mixed compressibility, the block limit and the streaming fallback. The portable checks do not time RAPTOR or validate its machine code.
 
-For the full comparison follow the [native build requirements](../README.md) and run `bash speed.sh` with the same four-CPU affinity for all variants. Each of eleven inputs has four variants and twenty timed launches per variant. Each warm-up checks independent expected results. Standard gzip, members, SQL and video require byte agreement across both generations. Fast gzip must have exactly one member, match the reference payload and produce identical compressed bytes between C and RAPTOR within each generation. Every timed run must match its warm-up digest. Output sizes, binary hashes and input hashes are in work/machine.json. The raw observations go to work/runs.csv.
+For the full comparison follow the [native build requirements](../README.md) and run `bash speed.sh` with the same four-CPU affinity for all variants. Each of eleven inputs has four variants and twenty timed launches per variant by default. Use RAPTOR_BENCH_BLOCKS=10 for the published forty-round comparison. Each warm-up checks independent expected results. Standard gzip, members, SQL and video require byte agreement across both generations. Fast gzip must have exactly one member, match the reference payload and produce identical compressed bytes between C and RAPTOR within each generation. Every timed run must match its warm-up digest. Output sizes, binary hashes and input hashes are in work/machine.json. The raw observations go to work/runs.csv.

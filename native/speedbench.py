@@ -95,9 +95,12 @@ def output_key(a,d,i):
 
 
 def race():
+    blocks = int(os.getenv('RAPTOR_BENCH_BLOCKS', '5'))
+    if blocks < 1:
+        raise ValueError('At least one complete block is required')
     rng = random.Random(501013)
     expected = {}
-    meta = dict(cpus=sorted(os.sched_getaffinity(0)), inputs={}, programs={}, outputs={}, sizes={})
+    meta = dict(blocks=blocks,seed=501013,cpus=sorted(os.sched_getaffinity(0)), inputs={}, programs={}, outputs={}, sizes={})
     for a,d in cases:
         src = source(a,d)
         meta['inputs'][src] = digest(src)
@@ -115,7 +118,7 @@ def race():
     with open('work/runs.csv','w',newline='') as f:
         writer = csv.writer(f,lineterminator='\n')
         writer.writerow(['app','dataset','round','position','variant','wall_ms','cpu_ms','peak_kib','exe_bytes'])
-        for block in range(5):
+        for block in range(blocks):
             tasks = cases.copy()
             rng.shuffle(tasks)
             for a,d in tasks:

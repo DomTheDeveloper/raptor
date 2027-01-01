@@ -1,0 +1,46 @@
+PASS gzip contracts 1 pairs
+PASS gzip contracts 3 pairs
+PASS gzip contracts 4 pairs
+PASS gzip contracts 5 pairs
+PASS gzip contracts 7 pairs
+PASS gzip contracts 11 pairs
+PASS gzip contracts 16 pairs
+PASS gzip contracts 31 pairs
+PASS gzip contracts 32 pairs
+PASS gzip contracts 33 pairs
+PASS worker settings and exact bytes members
+PASS worker settings and exact bytes gzip
+PASS worker settings and exact bytes video
+PASS unmatched 4K packet
+PASS late input and output failures members
+PASS late input and output failures gzip
+PASS late input and output failures fastgzip
+PASS gzip members 1 1
+PASS gzip members 127 0
+PASS gzip members 65537 1
+PASS gzip members 262144 0
+PASS gzip contracts 1 pairs
+PASS gzip contracts 3 pairs
+PASS gzip contracts 4 pairs
+PASS gzip contracts 5 pairs
+PASS gzip contracts 7 pairs
+PASS gzip contracts 11 pairs
+PASS gzip contracts 16 pairs
+PASS gzip contracts 31 pairs
+PASS gzip contracts 32 pairs
+PASS gzip contracts 33 pairs
+PASS PNG Sub prefix sums at all 8192 supported widths
+PASS video work/test.mkv ASan UBSan
+PASS video work/fresh.mkv ASan UBSan
+PASS video failed thread launch
+PASS gzip work/input.gz ASan UBSan
+PASS gzip work/fresh.gz ASan UBSan
+PASS gzip failed thread launch
+PASS members work/input.gz ASan UBSan
+PASS members work/fresh.gz ASan UBSan
+PASS members failed thread launch
+PASS fastgzip work/input.gz ASan UBSan
+PASS fastgzip work/fresh.gz ASan UBSan
+PASS fastgzip failed thread launch
+PASS sqlite work/tiles.db ASan UBSan
+PASS sqlite work/fresh.db ASan UBSan
