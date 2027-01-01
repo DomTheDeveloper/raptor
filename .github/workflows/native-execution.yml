@@ -1,0 +1,35 @@
+name: Native execution checks
+on:
+  push:
+    branches: [native-execution-check-239289f]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  execution:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check hardware and install build dependencies
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          grep -m1 'flags' /proc/cpuinfo
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential patch python3 python3-numpy libssl-dev libzstd-dev zlib1g-dev libdeflate-dev ffmpeg
+      - name: Check historical sources and gzip adapters
+        working-directory: native
+        run: |
+          python3 baseline.py
+          bash check-adapters.sh
+      - name: Run eleven comparisons on supported hardware
+        working-directory: native
+        run: |
+          if grep -qw avx512bw /proc/cpuinfo && grep -qw bmi2 /proc/cpuinfo; then
+            bash speed.sh
+          else
+            echo 'Native benchmark skipped. Runner lacks AVX-512BW or BMI2.'
+          fi

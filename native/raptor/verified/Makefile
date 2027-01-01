@@ -46,8 +46,9 @@ io/fastgz.rti io/members.rti: LIBS = -pthread -lz -l:libdeflate.so.0
 io/%.rti: io/%.o io/slots.S io/prepare.py Makefile
 	python3 io/prepare.py $@ $(CC) $(LIBS)
 io/av.o: io/png.h io/inflate.h
-io/fastgz.o: io/inflate.h io/block.h io/gz.c io/gzinput.h
+io/fastgz.o: io/segments.h io/inflate.h io/block.h io/gz.c io/gzinput.h
 io/sql.o: io/scan.h
 io/gz.o io/members.o io/av.o io/fastgz.o: io/parallel.h
 io/fastgz.o io/gz.o: io/encode.h
 io/members.o: io/block.h io/inflate.h
+io/av.o io/fastgz.o io/members.o: io/scratch.h

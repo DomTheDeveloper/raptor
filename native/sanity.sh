@@ -26,13 +26,11 @@ for i in 2 3 4 5; do
         "bin/$app-native" "$input" | cmp - work/safe.out
         echo PASS "$app" "$input" ASan UBSan
     done
-    if [[ "$i" != 5 ]]; then
-        gcc "${flags[@]}" -DAPP=$i labs/manual.c labs/no_threads.c -Wl,--wrap=pthread_create \
-            raptor/verified/io/$adapter.c "${libs[@]}" -o work/serial
-        work/serial "${inputs[1]}" >work/serial.out
-        cmp work/safe.out work/serial.out
-        echo PASS "$app" failed thread launch
-    fi
+    gcc "${flags[@]}" -DAPP=$i labs/manual.c labs/no_threads.c -Wl,--wrap=pthread_create \
+        raptor/verified/io/$adapter.c "${libs[@]}" -o work/serial
+    work/serial "${inputs[1]}" >work/serial.out
+    cmp work/safe.out work/serial.out
+    echo PASS "$app" failed thread launch
 done
 gcc "${flags[@]}" -Iupstream -DAPP=1 labs/manual.c raptor/verified/io/sql.c raptor/verified/io/sqlite3.o -lm -ldl -pthread -o work/safe
 for input in work/tiles.db work/fresh.db; do

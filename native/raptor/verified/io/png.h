@@ -79,6 +79,7 @@ static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
 }
 #define LIMIT 256
 #include "parallel.h"
+#include "scratch.h"
 struct DecodeJob {
     struct Worker worker;
     struct Scratch scratch;
@@ -106,7 +107,7 @@ static unsigned fast_frames(Format *fmt,int idx,Packet *packet,U hashes[][32]){
     if(raw<65536||raw>(1<<24)||getenv("RAPTOR_SMALL"))return 0;
     struct DecodeJob jobs[MAX_JOBS]={0};
     unsigned n=raw>=(1<<20)?parallelism():1;
-    while(n>1 && 2*raw*n>(64u<<20))n--;
+    while(n>1 && 2*raw*n>(48u<<20))n--;
     unsigned count=0,answer=0;
     for(;;){
         int rc=av_read_frame(fmt,packet);
@@ -124,7 +125,7 @@ static unsigned fast_frames(Format *fmt,int idx,Packet *packet,U hashes[][32]){
                 j->scratch.dec=libdeflate_alloc_decompressor();
                 if(!j->scratch.dec)goto cleanup;
                 for(int k=0;k<2;k++){
-                    j->scratch.rows[k]=malloc(raw);
+                    j->scratch.rows[k]=scratch_alloc(raw);
                     j->input[k]=av_packet_alloc();
                     if(!j->input[k]||!j->scratch.rows[k])goto cleanup;
                 }
