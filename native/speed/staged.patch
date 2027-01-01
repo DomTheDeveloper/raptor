@@ -1,0 +1,620 @@
+diff --git a/raptor/verified/Makefile b/raptor/verified/Makefile
+index d10fe16..d26cfcc 100644
+--- a/raptor/verified/Makefile
++++ b/raptor/verified/Makefile
+@@ -40,12 +40,12 @@ io/members.o io/gz.o: io/gzinput.h
+ images: pipelines io/gzword.rti io/sql.rti io/av.rti io/gz.rti io/members.rti io/fastgz.rti
+ io/sql.rti: io/sqlite3.o
+ io/sql.rti: LIBS = io/sqlite3.o -lm -ldl -pthread
+-io/av.rti: LIBS = -pthread -l:libavformat.so.61 -l:libavcodec.so.61 -l:libavutil.so.59 -lcrypto -l:libdeflate.so.0
++io/av.rti: LIBS = -pthread -ldl -lcrypto -l:libdeflate.so.0
+ io/gz.rti io/gzword.rti: LIBS = -pthread -lz
+ io/fastgz.rti io/members.rti: LIBS = -pthread -lz -l:libdeflate.so.0
+ io/%.rti: io/%.o io/slots.S io/prepare.py Makefile
+ 	python3 io/prepare.py $@ $(CC) $(LIBS)
+-io/av.o: io/png.h io/inflate.h
++io/av.o: io/lookahead.h io/png.h io/inflate.h
+ io/fastgz.o: io/segments.h io/inflate.h io/block.h io/gz.c io/gzinput.h
+ io/sql.o: io/scan.h io/partition.h
+ io/sql.o io/gz.o io/members.o io/av.o io/fastgz.o: io/parallel.h
+diff --git a/raptor/verified/io/av.c b/raptor/verified/io/av.c
+index 5e46391..e5ac591 100644
+--- a/raptor/verified/io/av.c
++++ b/raptor/verified/io/av.c
+@@ -10,7 +10,7 @@
+ #include <unistd.h>
+ #define cfg raptor_schedule
+ // Only a local regular file is accepted. Use the Matroska demuxer explicitly.
+-extern const void *av_find_input_format(const char *);
++
+ static int pair(struct FrameInfo v[2],U out[][32]){
+     const unsigned w=cfg.first,h=cfg.second;
+     EVP_MD_CTX *md[2]={EVP_MD_CTX_new(),EVP_MD_CTX_new()};
+@@ -50,10 +50,15 @@ static int ordinary_pair(Frame **frames,unsigned ordinal,int gray){
+     return 0;
+ }
+ #include "png.h"
+-static int process_video(const char *path){
++#include "lookahead.h"
++static int process_video(const char *path,int cold){
+     int fd=open(path,O_RDONLY|O_NONBLOCK|O_CLOEXEC);struct stat st;
+     if(fd<0)return 2;
+     if(fstat(fd,&st)||!S_ISREG(st.st_mode)){close(fd);return 2;}
++    U hashes[LIMIT][32];unsigned fast=0;
++    struct Preview preview={0};
++    if(cold)start_preview(&preview,fd,st.st_size,hashes);
++    if(!load_video()){discard_preview(&preview);close(fd);return 2;}
+     char file[64];snprintf(file,sizeof(file),"/proc/self/fd/%d",fd);
+     Format *fmt=NULL;const Codec *codec=NULL;Decoder*dec=NULL;
+     Packet*packet=av_packet_alloc();Frame *frames[2]={av_frame_alloc(),av_frame_alloc()};
+@@ -61,12 +66,18 @@ static int process_video(const char *path){
+     const void* mkv=av_find_input_format("matroska");
+     int attempt=!getenv("RAPTOR_SMALL")&&((size_t)cfg.first+1)*cfg.second>=65536&&
+         ((size_t)cfg.first+1)*cfg.second<=(1<<24);
+-    U hashes[LIMIT][32];unsigned fast=0;
+ retry:
+     if(!packet||!frames[0]||!frames[1]||!mkv||gray<0||avformat_open_input(&fmt,file,mkv,NULL)<0)goto done;
+     int idx=av_find_best_stream(fmt,0,-1,-1,&codec,0);
+     if(idx<0||!codec||codec!=avcodec_find_decoder_by_name("png"))goto done;
+-    if(attempt){
++    if(preview.lanes){
++        if(verify_preview(&preview,fmt,idx,packet))fast=preview.count;
++        discard_preview(&preview);
++        if(!fast){
++            avformat_close_input(&fmt);
++            goto retry;
++        }
++    }else if(attempt){
+         fast=fast_frames(fmt,idx,packet,hashes);
+         if(!fast){
+             avformat_close_input(&fmt);attempt=0;
+@@ -108,6 +119,7 @@ retry:
+     }
+     if(count&&!(count%2)&&!fflush(stdout)&&!ferror(stdout))result=0;
+ done:
++    discard_preview(&preview);
+     av_frame_free(&frames[0]);av_frame_free(&frames[1]);av_packet_free(&packet);
+     avcodec_free_context(&dec);avformat_close_input(&fmt);close(fd);
+     if(result)fprintf(stderr,"invalid or incomplete gray8 PNG stream\n");
+@@ -117,11 +129,10 @@ done:
+ // Explicit batch mode keeps FFmpeg loaded across independent jobs. Each
+ // output is a complete framehash document and ordinals restart per file.
+ int main(int argc,char **argv){
+-    if(avformat_version()>>16!=61||avcodec_version()>>16!=61||avutil_version()>>16!=59)return 2;
+-    if(argc==2)return process_video(argv[1]);
++    if(argc==2)return process_video(argv[1],1);
+     if(argc<3||strcmp(argv[1],"--batch"))return 2;
+     for(int i=2;i<argc;++i){
+-        int rc=process_video(argv[i]);
++        int rc=process_video(argv[i],i==2);
+         if(rc)return rc;
+     }
+     return 0;
+diff --git a/raptor/verified/io/avprefix.h b/raptor/verified/io/avprefix.h
+index 6039523..2717355 100644
+--- a/raptor/verified/io/avprefix.h
++++ b/raptor/verified/io/avprefix.h
+@@ -12,27 +12,52 @@ struct FrameInfo {
+     int width,height,nb_samples,format;
+ };
+ struct PacketInfo {void *buf;int64_t pts,dts;unsigned char*data;int size,index,flags;};
+-unsigned avformat_version(void);
+-unsigned avcodec_version(void);
+-unsigned avutil_version(void);
+-int av_get_pix_fmt(const char*);
+-int avformat_open_input(Format**,const char*,const void*,void*);
+-void avformat_close_input(Format**);
+-int av_find_best_stream(Format*,int,int,int,const Codec**,int);
+-int av_read_frame(Format*,Packet*);
+-const Codec* avcodec_find_decoder_by_name(const char*);
+-Decoder* avcodec_alloc_context3(const Codec*);
+-void avcodec_free_context(Decoder**);
+-int avcodec_open2(Decoder*,const Codec*,void*);
+-int avcodec_send_packet(Decoder*,const Packet*);
+-int avcodec_receive_frame(Decoder*,Frame*);
+-Frame* av_frame_alloc(void);
+-void av_frame_free(Frame**);
+-void av_frame_unref(Frame*);
+-int av_frame_make_writable(Frame*);
+-Packet* av_packet_alloc(void);
+-int av_packet_make_writable(Packet*);
+-void av_packet_free(Packet**);
+-void av_packet_move_ref(Packet*,Packet*);
+-void av_packet_unref(Packet*);
+ #define AV_END (-541478725)
++#include <dlfcn.h>
++// Keep the same ABI while deferring the loader until pure jobs can run.
++// Resolve through one handle including its linked codec and utility libraries.
++#define RAPTOR_AV_API(X) \
++    X(unsigned,avformat_version,(void)) \
++    X(unsigned,avcodec_version,(void)) \
++    X(unsigned,avutil_version,(void)) \
++    X(int,av_get_pix_fmt,(const char*)) \
++    X(int,avformat_open_input,(Format**,const char*,const void*,void*)) \
++    X(void,avformat_close_input,(Format**)) \
++    X(int,av_find_best_stream,(Format*,int,int,int,const Codec**,int)) \
++    X(int,av_read_frame,(Format*,Packet*)) \
++    X(const Codec*,avcodec_find_decoder_by_name,(const char*)) \
++    X(Decoder*,avcodec_alloc_context3,(const Codec*)) \
++    X(void,avcodec_free_context,(Decoder**)) \
++    X(int,avcodec_open2,(Decoder*,const Codec*,void*)) \
++    X(int,avcodec_send_packet,(Decoder*,const Packet*)) \
++    X(int,avcodec_receive_frame,(Decoder*,Frame*)) \
++    X(Frame*,av_frame_alloc,(void)) \
++    X(void,av_frame_free,(Frame**)) \
++    X(void,av_frame_unref,(Frame*)) \
++    X(int,av_frame_make_writable,(Frame*)) \
++    X(Packet*,av_packet_alloc,(void)) \
++    X(int,av_packet_make_writable,(Packet*)) \
++    X(void,av_packet_free,(Packet**)) \
++    X(void,av_packet_move_ref,(Packet*,Packet*)) \
++    X(void,av_packet_unref,(Packet*)) \
++    X(const void*,av_find_input_format,(const char*))
++#define DECLARE(result,name,args) static result (*name) args;
++RAPTOR_AV_API(DECLARE)
++#undef DECLARE
++
++static int load_video(void){
++    static void *library;
++    if(library)return 1;
++    void *handle=dlopen("libavformat.so.61",RTLD_LOCAL|RTLD_LAZY);
++    if(!handle)return 0;
++#define RESOLVE(result,name,args) if(!(name=dlsym(handle,#name)))goto fail;
++    RAPTOR_AV_API(RESOLVE)
++#undef RESOLVE
++    if(avformat_version()>>16!=61||avcodec_version()>>16!=61||avutil_version()>>16!=59)goto fail;
++    library=handle;
++    return 1;
++fail:
++    dlclose(handle);
++    return 0;
++}
++#undef RAPTOR_AV_API
+diff --git a/raptor/verified/io/contract.h b/raptor/verified/io/contract.h
+index f82bf21..df4bd11 100644
+--- a/raptor/verified/io/contract.h
++++ b/raptor/verified/io/contract.h
+@@ -2,7 +2,7 @@
+ #include <stdint.h>
+ // Only compiler-checked constants cross the interface. The ELF symbol is
+ // read-only. SQL is generated solely from restricted identifiers.
+-enum { RP_PARTITION=1, RP_REUSE=2, RP_BATCH=4, RP_JOIN=8, RP_RELEASE=16, RP_TOKENS=32, RP_PLANES=64 };
++enum { RP_PARTITION=1, RP_REUSE=2, RP_BATCH=4, RP_JOIN=8, RP_RELEASE=16, RP_TOKENS=32, RP_PLANES=64, RP_AHEAD=128, RP_ROWVIEW=256 };
+ struct Schedule {
+     uint32_t first, second, tile, reverse;
+     char query[316];
+diff --git a/raptor/verified/io/lookahead.h b/raptor/verified/io/lookahead.h
+new file mode 100644
+index 0000000..7b5872b
+--- /dev/null
++++ b/raptor/verified/io/lookahead.h
+@@ -0,0 +1,140 @@
++#pragma once
++// This work is speculative. Only the normal FFmpeg demuxer can certify
++// packet boundaries, selected stream, ordering, flags and end of input.
++enum { MAX_AHEAD=32 };
++struct Preview;
++struct PreviewLane {
++    struct Worker worker;
++    struct Preview *preview;
++    unsigned id;
++    int ok;
++};
++struct Preview {
++    U *bytes;
++    U (*hashes)[32];
++    struct PacketInfo packet[MAX_AHEAD];
++    unsigned count,lanes;
++    unsigned source[MAX_AHEAD];
++    struct PreviewLane lane[MAX_JOBS-1];
++};
++
++// Locate disjoint, complete PNG candidates. The ordinary grayscale decoder
++// checks each chunk CRC, header, exact output length and allowed filters.
++static int locate(struct Preview *p,size_t bytes){
++    U *begin=p->bytes,*end=begin+bytes;
++    const char signature[]="\211PNG\r\n\032\n";
++    while(begin<end){
++        U *start=memmem(begin,(size_t)(end-begin),signature,8);
++        if(!start)break;
++        if(p->count==MAX_AHEAD)return 0;
++        U *q=start+8;
++        for(;;){
++            if(end-q<12)return 0;
++            uint32_t n=be32(q);
++            if(n>(size_t)(end-q)-12)return 0;
++            int last=!memcmp(q+4,"IEND",4);
++            q+=12+n;
++            if(last)break;
++        }
++        p->packet[p->count++]=(struct PacketInfo){.data=start,.size=(int)(q-start),.flags=1};
++        begin=q;
++    }
++    return p->count&&!(p->count&1);
++}
++static int equal_packet(struct PacketInfo a,struct PacketInfo b){
++    return a.size==b.size&&a.flags==b.flags&&b.data&&!memcmp(a.data,b.data,a.size);
++}
++static void preview_lane(void *arg){
++    struct PreviewLane *l=arg;
++    struct Preview *p=l->preview;
++    size_t raw=(size_t)(cfg.first+1)*cfg.second;
++    struct Scratch s={.dec=libdeflate_alloc_decompressor()};
++    if(!s.dec)return;
++    struct FrameInfo v[2]={0};
++    for(int k=0;k<2;k++){
++        s.rows[k]=scratch_alloc(raw);
++        if(!s.rows[k])goto done;
++        v[k].data[0]=s.rows[k]+1;
++        v[k].linesize[0]=cfg.first+1;
++    }
++    unsigned ordinal=0;
++    for(unsigned i=0;i<p->count;i+=2){
++        if(p->source[i]!=i||ordinal++%p->lanes!=l->id)continue;
++        for(int k=0;k<2;k++){
++            struct PacketInfo packet=p->packet[i+k];
++            // gray_packet compacts IDAT in place. Keep the source snapshot
++            // immutable for comparison with packets returned by FFmpeg.
++            packet.data=malloc(packet.size);
++            if(!packet.data)goto done;
++            memcpy(packet.data,p->packet[i+k].data,packet.size);
++            int ok=gray_packet(&s,packet,k);
++            free(packet.data);
++            if(!ok)goto done;
++        }
++        if(pair(v,p->hashes+i))goto done;
++    }
++    l->ok=1;
++done:
++    free(s.rows[0]);free(s.rows[1]);
++    libdeflate_free_decompressor(s.dec);
++}
++static void discard_preview(struct Preview *p){
++    for(unsigned i=0;i<p->lanes;i++)shutdown_worker(&p->lane[i].worker);
++    free(p->bytes);
++    p->bytes=NULL;p->lanes=0;
++}
++static void start_preview(struct Preview *p,int fd,off_t size,U hashes[][32]){
++    unsigned available=parallelism();
++    size_t raw=(size_t)(cfg.first+1)*cfg.second;
++    if(!(cfg.policy&RP_AHEAD)||available<2||size<90||size>(8<<20)||
++       raw>(1u<<24)||raw<(1u<<20))return;
++    p->bytes=malloc(size);
++    if(!p->bytes||pread(fd,p->bytes,size,0)!=size||!locate(p,size))goto fail;
++    // The graph is pure and both outputs feed only their own frame hashes.
++    // Collapse identical ordered pairs within this invocation.
++    unsigned unique=0;
++    for(unsigned i=0;i<p->count;i+=2){
++        unsigned j=0;
++        for(;j<i;j+=2){
++            if(equal_packet(p->packet[i],p->packet[j])&&
++               equal_packet(p->packet[i+1],p->packet[j+1]))break;
++        }
++        p->source[i]=j;
++        unique+=i==j;
++    }
++    if(2*raw*unique>(384u<<20))goto fail;
++    p->hashes=hashes;
++    p->lanes=available-1;
++    if(p->lanes>unique)p->lanes=unique;
++    while(p->lanes>1&&2*raw*p->lanes>(48u<<20))p->lanes--;
++    for(unsigned i=0;i<p->lanes;i++){
++        struct PreviewLane *l=p->lane+i;
++        l->id=i;l->preview=p;
++        launch(&l->worker);
++        if(!l->worker.active)goto fail;
++        submit(&l->worker,preview_lane,l);
++    }
++    return;
++fail:
++    discard_preview(p);
++}
++static int verify_preview(struct Preview *p,Format *fmt,int idx,Packet *packet){
++    unsigned n=0;
++    int rc;
++    while((rc=av_read_frame(fmt,packet))>=0){
++        struct PacketInfo info;
++        memcpy(&info,packet,sizeof info);
++        int ok=1;
++        if(info.index==idx)ok=n<p->count&&equal_packet(p->packet[n++],info);
++        av_packet_unref(packet);
++        if(!ok)return 0;
++    }
++    if(rc!=AV_END||n!=p->count)return 0;
++    for(unsigned i=0;i<p->lanes;i++){
++        finish(&p->lane[i].worker);
++        if(!p->lane[i].ok)return 0;
++    }
++    for(unsigned i=0;i<n;i+=2)
++        if(i!=p->source[i])memcpy(p->hashes+i,p->hashes+p->source[i],64);
++    return 1;
++}
+diff --git a/raptor/verified/io/partition.h b/raptor/verified/io/partition.h
+index bc77ec3..823803f 100644
+--- a/raptor/verified/io/partition.h
++++ b/raptor/verified/io/partition.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ extern const void *raptor_read_inode(sqlite3 *db);
++extern int raptor_partitionable(sqlite3 *,const char *);
+ struct Part {
+     struct Worker worker;
+     sqlite3 *db;
+@@ -47,19 +48,13 @@ static int partition(sqlite3 *db,struct Group *groups){
+     // The table token is a bracket-quoted compiler-checked identifier.
+     snprintf(sql,sizeof sql,
+         "SELECT (SELECT _rowid_ FROM %s ORDER BY _rowid_ LIMIT 1),"
+-        "(SELECT _rowid_ FROM %s ORDER BY _rowid_ DESC LIMIT 1) "
+-        "FROM pragma_table_list WHERE schema='main' AND name=?1 COLLATE NOCASE "
+-        "AND type='table' AND wr=0 AND NOT EXISTS "
+-        "(SELECT 1 FROM pragma_table_xinfo(?1) WHERE name='_rowid_' COLLATE NOCASE)",table,table);
++        "(SELECT _rowid_ FROM %s ORDER BY _rowid_ DESC LIMIT 1)",table,table);
+     sqlite3_stmt *q=NULL;
+     if(sqlite3_exec(db,"BEGIN;SELECT 1 FROM sqlite_schema LIMIT 1",NULL,NULL,NULL))return 0;
+     const void *inode=raptor_read_inode(db);
+     const char *path=sqlite3_db_filename(db,"main");
+-    if(!inode||!path||sqlite3_prepare_v2(db,"PRAGMA main.journal_mode",-1,&q,NULL)||
+-       sqlite3_step(q)!=SQLITE_ROW||!sqlite3_column_text(q,0)||
+-       strcmp((const char*)sqlite3_column_text(q,0),"delete"))goto skip;
+-    sqlite3_finalize(q);q=NULL;
+-    if(sqlite3_prepare_v2(db,sql,-1,&q,NULL)||sqlite3_bind_text(q,1,name,-1,SQLITE_STATIC)||
++    if(!inode||!path||!raptor_partitionable(db,name)||
++       sqlite3_prepare_v2(db,sql,-1,&q,NULL)||
+        sqlite3_step(q)!=SQLITE_ROW||sqlite3_column_type(q,0)!=SQLITE_INTEGER||
+        sqlite3_column_type(q,1)!=SQLITE_INTEGER)goto skip;
+     sqlite3_int64 lo=sqlite3_column_int64(q,0),hi=sqlite3_column_int64(q,1);
+diff --git a/raptor/verified/io/sql.c b/raptor/verified/io/sql.c
+index bcb9086..a0ebe4c 100644
+--- a/raptor/verified/io/sql.c
++++ b/raptor/verified/io/sql.c
+@@ -13,17 +13,23 @@ static int compare(const void *a,const void *b){
+     if(x->sum==y->sum)return (x->id>y->id)-(x->id<y->id);
+     return (x->sum>y->sum)==(int)cfg.reverse?-1:1;
+ }
++extern int raptor_row_view(sqlite3_stmt *,sqlite3_int64 *,U **,U **);
+ static int scan(sqlite3 *db,sqlite3_stmt *q,struct Group *groups){
+     int rc;
+     struct Window window={.budget=getenv("RAPTOR_SMALL")?0:SCAN_LIMIT};
+     while((rc=sqlite3_step(q))==SQLITE_ROW){
+-        if(sqlite3_column_type(q,0)!=SQLITE_INTEGER||
+-           sqlite3_column_type(q,1)!=SQLITE_BLOB||sqlite3_column_type(q,2)!=SQLITE_BLOB)return 0;
+-        sqlite3_int64 key=sqlite3_column_int64(q,0);
+-        int n=sqlite3_column_bytes(q,1);
+-        if(key<0||key>=cfg.first||n<=0||n>262144||n!=sqlite3_column_bytes(q,2))return 0;
+-        U *a=(U*)sqlite3_column_blob(q,1),*b=(U*)sqlite3_column_blob(q,2);
+-        if(!a||!b)return 0;
++        sqlite3_int64 key;
++        U *a,*b;
++        int n=(cfg.policy&RP_ROWVIEW)?raptor_row_view(q,&key,&a,&b):0;
++        if(!n){
++            if(sqlite3_column_type(q,0)!=SQLITE_INTEGER||
++               sqlite3_column_type(q,1)!=SQLITE_BLOB||sqlite3_column_type(q,2)!=SQLITE_BLOB)return 0;
++            key=sqlite3_column_int64(q,0);
++            n=sqlite3_column_bytes(q,1);
++            if(n!=sqlite3_column_bytes(q,2))return 0;
++            a=(U*)sqlite3_column_blob(q,1);b=(U*)sqlite3_column_blob(q,2);
++        }
++        if(key<0||key>=cfg.first||n<=0||n>262144||!a||!b)return 0;
+         // Fold has no writable arguments. Do not retain borrowed row pointers.
+         long delta=raptor_fold(a,b,n);
+         struct Group *g=&groups[key];
+diff --git a/raptor/verified/io/sqlite_unix.c b/raptor/verified/io/sqlite_unix.c
+index c2d8c9f..e922184 100644
+--- a/raptor/verified/io/sqlite_unix.c
++++ b/raptor/verified/io/sqlite_unix.c
+@@ -9,3 +9,36 @@ const void *raptor_read_inode(sqlite3 *db){
+     unixFile *u=(unixFile*)f;
+     return u->eFileLock==SHARED_LOCK ? u->pInode : NULL;
+ }
++
++// Called with a live read transaction on a private read-only connection.
++// Inspect the schema that SQLite already loaded, avoiding a second SQL
++// program over pragma_table_list and pragma_table_xinfo.
++int raptor_partitionable(sqlite3 *db,const char *name){
++    if(!raptor_read_inode(db))return 0;
++    sqlite3_mutex_enter(db->mutex);
++    sqlite3BtreeEnterAll(db);
++    Btree *bt=db->aDb[0].pBt;
++    Table *t=sqlite3FindTable(db,name,"main");
++    int ok=bt&&t&&IsOrdinaryTable(t)&&HasRowid(t)&&!(t->tabFlags&TF_Shadow)&&
++        sqlite3PagerGetJournalMode(sqlite3BtreePager(bt))==PAGER_JOURNALMODE_DELETE;
++    if(ok)for(int i=0;i<t->nCol;i++){
++        if(!sqlite3_stricmp(t->aCol[i].zCnName,"_rowid_")){ok=0;break;}
++    }
++    sqlite3BtreeLeaveAll(db);
++    sqlite3_mutex_leave(db->mutex);
++    return ok;
++}
++
++// Borrow a fully materialized result row until the next sqlite3_step.
++// This statement belongs exclusively to one scanner. Type conversion,
++// virtual zero tails and all other value representations use public APIs.
++int raptor_row_view(sqlite3_stmt *q,sqlite3_int64 *key,unsigned char **a,unsigned char **b){
++    Vdbe *v=(Vdbe*)q;
++    Mem *m=v->pResultRow;
++    if(!m||v->nResColumn!=3||(m[0].flags&MEM_TypeMask)!=MEM_Int||
++       (m[1].flags&MEM_TypeMask)!=MEM_Blob||(m[2].flags&MEM_TypeMask)!=MEM_Blob||
++       !m[1].z||!m[2].z||m[1].n<=0||m[1].n!=m[2].n)return 0;
++    *key=m[0].u.i;
++    *a=(unsigned char*)m[1].z;*b=(unsigned char*)m[2].z;
++    return m[1].n;
++}
+diff --git a/raptor/verified/kernel.cpp b/raptor/verified/kernel.cpp
+index efd806c..4ed5893 100644
+--- a/raptor/verified/kernel.cpp
++++ b/raptor/verified/kernel.cpp
+@@ -206,13 +206,14 @@ int main(int argc,char**argv){
+                 simplify_fold(plan);
+                 fprintf(stderr,"fold operations=%zu->%zu\n",count,plan.nodes.size());
+                 plan.wideFold=true;
+-                if(flow.schedule.first<=4096)flow.schedule.policy=RP_PARTITION;
++                flow.schedule.policy=RP_ROWVIEW;
++                if(flow.schedule.first<=4096)flow.schedule.policy|=RP_PARTITION;
+             }else if(flow.adapter=="av"){
+                 flow.schedule.policy=RP_REUSE;
+                 // Independent outputs can feed separate digest contexts once
+                 // their last shared operation (the in-place map) has finished.
+                 if(flow.schedule.first*flow.schedule.second>=(1u<<20))
+-                    flow.schedule.policy|=RP_PLANES;
++                    flow.schedule.policy|=RP_PLANES|RP_AHEAD;
+             }else if((flow.adapter=="members"||flow.adapter=="fastgz")&&
+                      flow.schedule.first>=65536&&!flow.schedule.reverse){
+                 flow.schedule.policy=RP_BATCH;
+diff --git a/raptor/verified/kernel_elf.h b/raptor/verified/kernel_elf.h
+index 3bf2a7f..8a58fe3 100644
+--- a/raptor/verified/kernel_elf.h
++++ b/raptor/verified/kernel_elf.h
+@@ -9,6 +9,44 @@ struct X86 {
+         int d=(dest<0?int(code.size()):dest)-j;
+         memcpy(code.data()+j-4,&d,4);
+     }
++    static constexpr int op[]={0xda,0xde,0xe0,0xdc,0xd8,0xdb,0xeb,0xef,0xfc,0xf8};
++    static bool shortFold(const Plan& p){
++        return p.wideFold&&p.nodes.size()<=3;
++    }
++    // Checked, full-width planes permit moving all vector loads
++    // ahead of the first store. Replicate the same SSA graph in up to four
++    // banks of eight ZMM registers, issuing independent operations together.
++    void striped(const Plan& p){
++        const unsigned banks=shortFold(p)?4:p.vectorStep/64;
++        need(banks==2||banks==4,"invalid vector bank count");
++        // Inverted EVEX register extensions for banks 0, 8, 16 and 24.
++        constexpr int mem[]={0xf1,0x71,0xe1,0x61};
++        constexpr int alu[]={0xf1,0x51,0xa1,0x01};
++        auto moves=[&](bool store){
++            for(unsigned i=0;i<banks;i++)for(int j=0;j<2;j++){
++                int reg=store?p.result[j]:j;
++                need(reg>=0&&reg<8,"invalid vector register");
++                emit({0x62,mem[i],0x7f,0x48,store?0x7f:0x6f,(i?0x44:4)+8*reg,7-j});
++                if(i)emit({int(i)});
++            }
++        };
++        moves(false);
++        int dst=2;
++        for(auto [k,a,b]:p.nodes){
++            need(k>=0&&k<10&&a>=0&&b>=0&&a<dst&&b<dst&&dst<8,"instruction range");
++            for(unsigned i=0;i<banks;i++)
++                emit({0x62,alu[i],0x7d-8*a-((i&1)?64:0),i<2?0x48:0x40,op[k],0xc0+8*dst+b});
++            dst++;
++        }
++        if(!shortFold(p)){moves(true);return;}
++        // With at most three graph nodes the results occupy slots 0..4.
++        // Slot 5 holds each local SAD. ZMM6 and ZMM7 hold alternating sums.
++        for(int i=0;i<4;i++)
++            emit({0x62,alu[i],0x7d-8*p.result[0]-((i&1)?64:0),i<2?0x48:0x40,
++                  0xf6,0xe8+p.result[1]});
++        for(int i=0;i<4;i++)
++            emit({0x62,0xf1-i*32,(i&1)?0xc5:0xcd,0x48,0xd4,(i&1)?0xfd:0xf5});
++    }
+     void vectorBody(const Plan& p,bool mask,int next=0){
+         int load=mask?0xc9:0x48,store=mask?0x49:0x48;
+         // EVEX compressed disp8 is in 64-byte units for these vector moves.
+@@ -18,7 +56,6 @@ struct X86 {
+             if(next)emit({next});
+         }
+         int reg=2;
+-        static const int op[]={0xda,0xde,0xe0,0xdc,0xd8,0xdb,0xeb,0xef,0xfc,0xf8};
+         for(auto [k,a,b]:p.nodes){
+             need(k>=0&&k<10&&a>=0&&b>=0&&a<reg&&b<reg&&reg<8,"instruction range");
+             emit({0x62,0xf1,0x7d-8*a,0x48,op[k],0xc0+8*reg+b});reg++;
+@@ -30,7 +67,8 @@ struct X86 {
+                  "non-neutral tail");
+             emit({0x62,0x71,0x7d-8*p.result[0],0x48,0xf6,0xc0+p.result[1]}); // vpsadbw
+             // Independent even and odd sums break the loop-carried dependency.
+-            if(p.wideFold&&(next&1))emit({0x62,0x51,0xad,0x48,0xd4,0xd0});
++            if(shortFold(p))emit({0x62,0xd1,0xcd,0x48,0xd4,0xf0});
++            else if(p.wideFold&&(next&1))emit({0x62,0x51,0xad,0x48,0xd4,0xd0});
+             else emit({0x62,0x51,0xb5,0x48,0xd4,0xc8}); // vpaddq
+         }else{
+             int base=p.mode==Plan::Map?2:7;
+@@ -51,7 +89,8 @@ struct X86 {
+                 emit({0x4c,0x8d,0x54,0x12,0xff,0x49,0x89,0xf9,0x49,0x29,0xf1,
+                       0x49,0x01,0xc1,0x4d,0x39,0xd1});
+                 fail.push_back(branch(0x82));
+-            }else emit({0x62,0x51,0x35,0x48,0xef,0xc9}); // clear sum
++            }else if(shortFold(p))emit({0x62,0xf1,0x4d,0x48,0xef,0xf6});
++            else emit({0x62,0x51,0x35,0x48,0xef,0xc9}); // clear sum
+         }else{
+             emit({0x49,0x8d,0x40,0xff,0x48,0x3d,0xff,0xff,3,0});
+             fail.push_back(branch(0x87));
+@@ -73,12 +112,11 @@ struct X86 {
+             emit({0x31,0xc0});
+             while(code.size()%32)emit({0x90});
+             int start=code.size();
+-            vectorBody(p,false);
++            if(p.vectorStep==64)vectorBody(p,false);
++            else striped(p);
+             if(p.vectorStep==256){
+-                for(int k=1;k<4;k++)vectorBody(p,false,k);
+                 emit({0x48,0x05,0,1,0,0}); // add rax,256
+             }else if(p.vectorStep==128){
+-                vectorBody(p,false,true);
+                 emit({0x48,0x83,0xe8,0x80}); // sub rax,-128
+             }else emit({0x48,0x83,0xc0,64});
+             emit({0x4c,0x39,0xc0}); // cmp rax,r8
+@@ -91,10 +129,11 @@ struct X86 {
+         // Short reduction graphs fit four vectors in a 448-byte slot.
+         // Remainders are at most 255, so the low-byte index of BZHI
+         // saturates to all ones for every remaining full vector.
+-        const bool quad=p.wideFold&&p.nodes.size()<=3;
++        const bool quad=shortFold(p);
+         need(!p.wideFold||p.mode==Plan::Fold,"invalid reduction");
+         emit({0x31,0xc0});
+-        if(p.wideFold)emit({0x62,0x51,0x2d,0x48,0xef,0xd2});
++        if(quad)emit({0x62,0xf1,0x45,0x48,0xef,0xff});
++        else if(p.wideFold)emit({0x62,0x51,0x2d,0x48,0xef,0xd2});
+         if(quad)emit({0x49,0x81,0xf8,0,1,0,0});
+         else if(p.wideFold)emit({0x49,0x81,0xf8,128,0,0,0});
+         else emit({0x49,0x83,0xf8,0x40});
+@@ -103,15 +142,17 @@ struct X86 {
+             while(code.size()%16)emit({0x90});
+             loop=code.size();
+         }
+-        vectorBody(p,false);
+-        if(p.wideFold){
++        if(quad){
++            striped(p);
++            emit({0x48,0x05,0,1,0,0,0x49,0x81,0xe8,0,1,0,0,0x49,0x81,0xf8,0,1,0,0});
++        }else if(p.wideFold){
++            vectorBody(p,false);
+             vectorBody(p,false,1);
+-            if(quad){
+-                vectorBody(p,false,2);
+-                vectorBody(p,false,3);
+-                emit({0x48,0x05,0,1,0,0,0x49,0x81,0xe8,0,1,0,0,0x49,0x81,0xf8,0,1,0,0});
+-            }else emit({0x48,0x83,0xe8,128,0x49,0x83,0xc0,128,0x49,0x81,0xf8,128,0,0,0});
+-        }else emit({0x48,0x83,0xc0,64,0x49,0x83,0xe8,64,0x49,0x83,0xf8,64});
++            emit({0x48,0x83,0xe8,128,0x49,0x83,0xc0,128,0x49,0x81,0xf8,128,0,0,0});
++        }else{
++            vectorBody(p,false);
++            emit({0x48,0x83,0xc0,64,0x49,0x83,0xe8,64,0x49,0x83,0xf8,64});
++        }
+         bind(branch(0x83),loop);bind(tail);
+         emit({0x4d,0x85,0xc0});int done=branch(0x84),partial=code.size();
+         emit({0x49,0xc7,0xc1,255,255,255,255,0xc4,0x42,0xb8,0xf5,0xc9,0xc4,0xc1,0xfb,0x92,0xc9});
+@@ -124,7 +165,8 @@ struct X86 {
+         if(p.mode==Plan::Fold){
+             // Each byte contributes at most 255. Even the full 262144-byte
+             // sum fits in 26 bits, so regrouping cannot overflow a lane.
+-            if(p.wideFold)emit({0x62,0x51,0xb5,0x48,0xd4,0xca});
++            if(quad)emit({0x62,0x71,0xcd,0x48,0xd4,0xcf});
++            else if(p.wideFold)emit({0x62,0x51,0xb5,0x48,0xd4,0xca});
+             // Horizontal sum of eight 64-bit lanes, returning in rax.
+             emit({0x62,0x53,0xfd,0x48,0x3b,0xc8,1,0xc4,0xc1,0x3d,0xd4,0xc9,
+                   0xc4,0xe3,0x7d,0x39,0xc8,1,0xc5,0xf9,0xd4,0xc1,
+diff --git a/raptor/verified/pipeline.h b/raptor/verified/pipeline.h
+index eba13bf..5a34ff5 100644
+--- a/raptor/verified/pipeline.h
++++ b/raptor/verified/pipeline.h
+@@ -39,10 +39,7 @@ struct Pipeline {
+                 need(source.size()==4&&source[1]=="png_gray8","expected gray8 PNG video");
+                 schedule.first=number(source[2],8192);schedule.second=number(source[3],8192);
+                 adapter="av";
+-                libs={"-l:libavformat.so.61","-l:libavcodec.so.61","-l:libavutil.so.59","-lcrypto","-l:libdeflate.so.0"};
+-                // Explicit opt-in after a successful full dependency link on this system.
+-                const char* opt=getenv("RAPTOR_AV_LINK");
+-                if(opt&&!strcmp(opt,"prechecked"))libs.insert(libs.begin(),"-Wl,--allow-shlib-undefined");
++                libs={"-ldl","-lcrypto","-l:libdeflate.so.0"};
+             }else{
+                 need(source.size()==3&&source[0]=="inflate"&&source[1]=="gzip","expected compressed block source");
+                 schedule.first=number(source[2],262144);adapter="gz";libs={"-lz"};

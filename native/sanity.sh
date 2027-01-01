@@ -3,7 +3,7 @@ set -euo pipefail
 export ASAN_OPTIONS=detect_leaks=0
 mkdir -p work
 flags=(-pthread -std=gnu11 -march=native -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie)
-av=(-l:libavformat.so.61 -l:libavcodec.so.61 -l:libavutil.so.59 -lcrypto -l:libdeflate.so.0)
+av=(-ldl -lcrypto -l:libdeflate.so.0)
 gcc "${flags[@]}" -ffunction-sections -fdata-sections -Wl,--gc-sections labs/rows.c -o work/rows
 work/rows
 gcc "${flags[@]}" labs/joins.c -lz -o work/joins

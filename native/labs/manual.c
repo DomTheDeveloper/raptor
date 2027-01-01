@@ -19,14 +19,19 @@
 #else
 #define STAGE(x) (x)
 #endif
+#if defined(PRIOR_STAGE) || defined(FROZEN) || defined(PRE_JOIN) || defined(ORIGINAL)
+#define ADVANCE(x) 0
+#else
+#define ADVANCE(x) (x)
+#endif
 #if APP==1
 #define FOLD
 #if !defined(FROZEN) && !defined(ORIGINAL) && !defined(PRE_JOIN)
 #define UNORDERED_SUM
 #endif
-const struct Schedule raptor_schedule={16,0,0,1,"SELECT [batch],[a],[b] FROM [tiles]",ENABLE(RP_PARTITION)};
+const struct Schedule raptor_schedule={16,0,0,1,"SELECT [batch],[a],[b] FROM [tiles]",ENABLE(RP_PARTITION)|ADVANCE(RP_ROWVIEW)};
 #elif APP==2
-const struct Schedule raptor_schedule={3840,2160,261120,1,"",ENABLE(RP_REUSE)|STAGE(RP_PLANES)};
+const struct Schedule raptor_schedule={3840,2160,261120,1,"",ENABLE(RP_REUSE)|STAGE(RP_PLANES)|ADVANCE(RP_AHEAD)};
 #elif APP==3
 const struct Schedule raptor_schedule={262144,1,65536,1,"",STAGE(RP_TOKENS)};
 #elif APP==5

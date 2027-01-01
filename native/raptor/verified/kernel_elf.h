@@ -9,6 +9,44 @@ struct X86 {
         int d=(dest<0?int(code.size()):dest)-j;
         memcpy(code.data()+j-4,&d,4);
     }
+    static constexpr int op[]={0xda,0xde,0xe0,0xdc,0xd8,0xdb,0xeb,0xef,0xfc,0xf8};
+    static bool shortFold(const Plan& p){
+        return p.wideFold&&p.nodes.size()<=3;
+    }
+    // Checked, full-width planes permit moving all vector loads
+    // ahead of the first store. Replicate the same SSA graph in up to four
+    // banks of eight ZMM registers, issuing independent operations together.
+    void striped(const Plan& p){
+        const unsigned banks=shortFold(p)?4:p.vectorStep/64;
+        need(banks==2||banks==4,"invalid vector bank count");
+        // Inverted EVEX register extensions for banks 0, 8, 16 and 24.
+        constexpr int mem[]={0xf1,0x71,0xe1,0x61};
+        constexpr int alu[]={0xf1,0x51,0xa1,0x01};
+        auto moves=[&](bool store){
+            for(unsigned i=0;i<banks;i++)for(int j=0;j<2;j++){
+                int reg=store?p.result[j]:j;
+                need(reg>=0&&reg<8,"invalid vector register");
+                emit({0x62,mem[i],0x7f,0x48,store?0x7f:0x6f,(i?0x44:4)+8*reg,7-j});
+                if(i)emit({int(i)});
+            }
+        };
+        moves(false);
+        int dst=2;
+        for(auto [k,a,b]:p.nodes){
+            need(k>=0&&k<10&&a>=0&&b>=0&&a<dst&&b<dst&&dst<8,"instruction range");
+            for(unsigned i=0;i<banks;i++)
+                emit({0x62,alu[i],0x7d-8*a-((i&1)?64:0),i<2?0x48:0x40,op[k],0xc0+8*dst+b});
+            dst++;
+        }
+        if(!shortFold(p)){moves(true);return;}
+        // With at most three graph nodes the results occupy slots 0..4.
+        // Slot 5 holds each local SAD. ZMM6 and ZMM7 hold alternating sums.
+        for(int i=0;i<4;i++)
+            emit({0x62,alu[i],0x7d-8*p.result[0]-((i&1)?64:0),i<2?0x48:0x40,
+                  0xf6,0xe8+p.result[1]});
+        for(int i=0;i<4;i++)
+            emit({0x62,0xf1-i*32,(i&1)?0xc5:0xcd,0x48,0xd4,(i&1)?0xfd:0xf5});
+    }
     void vectorBody(const Plan& p,bool mask,int next=0){
         int load=mask?0xc9:0x48,store=mask?0x49:0x48;
         // EVEX compressed disp8 is in 64-byte units for these vector moves.
@@ -18,7 +56,6 @@ struct X86 {
             if(next)emit({next});
         }
         int reg=2;
-        static const int op[]={0xda,0xde,0xe0,0xdc,0xd8,0xdb,0xeb,0xef,0xfc,0xf8};
         for(auto [k,a,b]:p.nodes){
             need(k>=0&&k<10&&a>=0&&b>=0&&a<reg&&b<reg&&reg<8,"instruction range");
             emit({0x62,0xf1,0x7d-8*a,0x48,op[k],0xc0+8*reg+b});reg++;
@@ -30,7 +67,8 @@ struct X86 {
                  "non-neutral tail");
             emit({0x62,0x71,0x7d-8*p.result[0],0x48,0xf6,0xc0+p.result[1]}); // vpsadbw
             // Independent even and odd sums break the loop-carried dependency.
-            if(p.wideFold&&(next&1))emit({0x62,0x51,0xad,0x48,0xd4,0xd0});
+            if(shortFold(p))emit({0x62,0xd1,0xcd,0x48,0xd4,0xf0});
+            else if(p.wideFold&&(next&1))emit({0x62,0x51,0xad,0x48,0xd4,0xd0});
             else emit({0x62,0x51,0xb5,0x48,0xd4,0xc8}); // vpaddq
         }else{
             int base=p.mode==Plan::Map?2:7;
@@ -51,7 +89,8 @@ struct X86 {
                 emit({0x4c,0x8d,0x54,0x12,0xff,0x49,0x89,0xf9,0x49,0x29,0xf1,
                       0x49,0x01,0xc1,0x4d,0x39,0xd1});
                 fail.push_back(branch(0x82));
-            }else emit({0x62,0x51,0x35,0x48,0xef,0xc9}); // clear sum
+            }else if(shortFold(p))emit({0x62,0xf1,0x4d,0x48,0xef,0xf6});
+            else emit({0x62,0x51,0x35,0x48,0xef,0xc9}); // clear sum
         }else{
             emit({0x49,0x8d,0x40,0xff,0x48,0x3d,0xff,0xff,3,0});
             fail.push_back(branch(0x87));
@@ -73,12 +112,11 @@ struct X86 {
             emit({0x31,0xc0});
             while(code.size()%32)emit({0x90});
             int start=code.size();
-            vectorBody(p,false);
+            if(p.vectorStep==64)vectorBody(p,false);
+            else striped(p);
             if(p.vectorStep==256){
-                for(int k=1;k<4;k++)vectorBody(p,false,k);
                 emit({0x48,0x05,0,1,0,0}); // add rax,256
             }else if(p.vectorStep==128){
-                vectorBody(p,false,true);
                 emit({0x48,0x83,0xe8,0x80}); // sub rax,-128
             }else emit({0x48,0x83,0xc0,64});
             emit({0x4c,0x39,0xc0}); // cmp rax,r8
@@ -91,10 +129,11 @@ struct X86 {
         // Short reduction graphs fit four vectors in a 448-byte slot.
         // Remainders are at most 255, so the low-byte index of BZHI
         // saturates to all ones for every remaining full vector.
-        const bool quad=p.wideFold&&p.nodes.size()<=3;
+        const bool quad=shortFold(p);
         need(!p.wideFold||p.mode==Plan::Fold,"invalid reduction");
         emit({0x31,0xc0});
-        if(p.wideFold)emit({0x62,0x51,0x2d,0x48,0xef,0xd2});
+        if(quad)emit({0x62,0xf1,0x45,0x48,0xef,0xff});
+        else if(p.wideFold)emit({0x62,0x51,0x2d,0x48,0xef,0xd2});
         if(quad)emit({0x49,0x81,0xf8,0,1,0,0});
         else if(p.wideFold)emit({0x49,0x81,0xf8,128,0,0,0});
         else emit({0x49,0x83,0xf8,0x40});
@@ -103,15 +142,17 @@ struct X86 {
             while(code.size()%16)emit({0x90});
             loop=code.size();
         }
-        vectorBody(p,false);
-        if(p.wideFold){
+        if(quad){
+            striped(p);
+            emit({0x48,0x05,0,1,0,0,0x49,0x81,0xe8,0,1,0,0,0x49,0x81,0xf8,0,1,0,0});
+        }else if(p.wideFold){
+            vectorBody(p,false);
             vectorBody(p,false,1);
-            if(quad){
-                vectorBody(p,false,2);
-                vectorBody(p,false,3);
-                emit({0x48,0x05,0,1,0,0,0x49,0x81,0xe8,0,1,0,0,0x49,0x81,0xf8,0,1,0,0});
-            }else emit({0x48,0x83,0xe8,128,0x49,0x83,0xc0,128,0x49,0x81,0xf8,128,0,0,0});
-        }else emit({0x48,0x83,0xc0,64,0x49,0x83,0xe8,64,0x49,0x83,0xf8,64});
+            emit({0x48,0x83,0xe8,128,0x49,0x83,0xc0,128,0x49,0x81,0xf8,128,0,0,0});
+        }else{
+            vectorBody(p,false);
+            emit({0x48,0x83,0xc0,64,0x49,0x83,0xe8,64,0x49,0x83,0xf8,64});
+        }
         bind(branch(0x83),loop);bind(tail);
         emit({0x4d,0x85,0xc0});int done=branch(0x84),partial=code.size();
         emit({0x49,0xc7,0xc1,255,255,255,255,0xc4,0x42,0xb8,0xf5,0xc9,0xc4,0xc1,0xfb,0x92,0xc9});
@@ -124,7 +165,8 @@ struct X86 {
         if(p.mode==Plan::Fold){
             // Each byte contributes at most 255. Even the full 262144-byte
             // sum fits in 26 bits, so regrouping cannot overflow a lane.
-            if(p.wideFold)emit({0x62,0x51,0xb5,0x48,0xd4,0xca});
+            if(quad)emit({0x62,0x71,0xcd,0x48,0xd4,0xcf});
+            else if(p.wideFold)emit({0x62,0x51,0xb5,0x48,0xd4,0xca});
             // Horizontal sum of eight 64-bit lanes, returning in rax.
             emit({0x62,0x53,0xfd,0x48,0x3b,0xc8,1,0xc4,0xc1,0x3d,0xd4,0xc9,
                   0xc4,0xe3,0x7d,0x39,0xc8,1,0xc5,0xf9,0xd4,0xc1,

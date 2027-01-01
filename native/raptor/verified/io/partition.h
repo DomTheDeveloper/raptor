@@ -1,5 +1,6 @@
 #pragma once
 extern const void *raptor_read_inode(sqlite3 *db);
+extern int raptor_partitionable(sqlite3 *,const char *);
 struct Part {
     struct Worker worker;
     sqlite3 *db;
@@ -47,19 +48,13 @@ static int partition(sqlite3 *db,struct Group *groups){
     // The table token is a bracket-quoted compiler-checked identifier.
     snprintf(sql,sizeof sql,
         "SELECT (SELECT _rowid_ FROM %s ORDER BY _rowid_ LIMIT 1),"
-        "(SELECT _rowid_ FROM %s ORDER BY _rowid_ DESC LIMIT 1) "
-        "FROM pragma_table_list WHERE schema='main' AND name=?1 COLLATE NOCASE "
-        "AND type='table' AND wr=0 AND NOT EXISTS "
-        "(SELECT 1 FROM pragma_table_xinfo(?1) WHERE name='_rowid_' COLLATE NOCASE)",table,table);
+        "(SELECT _rowid_ FROM %s ORDER BY _rowid_ DESC LIMIT 1)",table,table);
     sqlite3_stmt *q=NULL;
     if(sqlite3_exec(db,"BEGIN;SELECT 1 FROM sqlite_schema LIMIT 1",NULL,NULL,NULL))return 0;
     const void *inode=raptor_read_inode(db);
     const char *path=sqlite3_db_filename(db,"main");
-    if(!inode||!path||sqlite3_prepare_v2(db,"PRAGMA main.journal_mode",-1,&q,NULL)||
-       sqlite3_step(q)!=SQLITE_ROW||!sqlite3_column_text(q,0)||
-       strcmp((const char*)sqlite3_column_text(q,0),"delete"))goto skip;
-    sqlite3_finalize(q);q=NULL;
-    if(sqlite3_prepare_v2(db,sql,-1,&q,NULL)||sqlite3_bind_text(q,1,name,-1,SQLITE_STATIC)||
+    if(!inode||!path||!raptor_partitionable(db,name)||
+       sqlite3_prepare_v2(db,sql,-1,&q,NULL)||
        sqlite3_step(q)!=SQLITE_ROW||sqlite3_column_type(q,0)!=SQLITE_INTEGER||
        sqlite3_column_type(q,1)!=SQLITE_INTEGER)goto skip;
     sqlite3_int64 lo=sqlite3_column_int64(q,0),hi=sqlite3_column_int64(q,1);

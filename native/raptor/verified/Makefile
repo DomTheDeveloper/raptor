@@ -40,12 +40,12 @@ io/members.o io/gz.o: io/gzinput.h
 images: pipelines io/gzword.rti io/sql.rti io/av.rti io/gz.rti io/members.rti io/fastgz.rti
 io/sql.rti: io/sqlite3.o
 io/sql.rti: LIBS = io/sqlite3.o -lm -ldl -pthread
-io/av.rti: LIBS = -pthread -l:libavformat.so.61 -l:libavcodec.so.61 -l:libavutil.so.59 -lcrypto -l:libdeflate.so.0
+io/av.rti: LIBS = -pthread -ldl -lcrypto -l:libdeflate.so.0
 io/gz.rti io/gzword.rti: LIBS = -pthread -lz
 io/fastgz.rti io/members.rti: LIBS = -pthread -lz -l:libdeflate.so.0
 io/%.rti: io/%.o io/slots.S io/prepare.py Makefile
 	python3 io/prepare.py $@ $(CC) $(LIBS)
-io/av.o: io/png.h io/inflate.h
+io/av.o: io/lookahead.h io/png.h io/inflate.h
 io/fastgz.o: io/segments.h io/inflate.h io/block.h io/gz.c io/gzinput.h
 io/sql.o: io/scan.h io/partition.h
 io/sql.o io/gz.o io/members.o io/av.o io/fastgz.o: io/parallel.h

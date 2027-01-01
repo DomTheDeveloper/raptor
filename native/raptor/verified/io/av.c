@@ -10,7 +10,7 @@
 #include <unistd.h>
 #define cfg raptor_schedule
 // Only a local regular file is accepted. Use the Matroska demuxer explicitly.
-extern const void *av_find_input_format(const char *);
+
 static int pair(struct FrameInfo v[2],U out[][32]){
     const unsigned w=cfg.first,h=cfg.second;
     EVP_MD_CTX *md[2]={EVP_MD_CTX_new(),EVP_MD_CTX_new()};
@@ -50,10 +50,15 @@ static int ordinary_pair(Frame **frames,unsigned ordinal,int gray){
     return 0;
 }
 #include "png.h"
-static int process_video(const char *path){
+#include "lookahead.h"
+static int process_video(const char *path,int cold){
     int fd=open(path,O_RDONLY|O_NONBLOCK|O_CLOEXEC);struct stat st;
     if(fd<0)return 2;
     if(fstat(fd,&st)||!S_ISREG(st.st_mode)){close(fd);return 2;}
+    U hashes[LIMIT][32];unsigned fast=0;
+    struct Preview preview={0};
+    if(cold)start_preview(&preview,fd,st.st_size,hashes);
+    if(!load_video()){discard_preview(&preview);close(fd);return 2;}
     char file[64];snprintf(file,sizeof(file),"/proc/self/fd/%d",fd);
     Format *fmt=NULL;const Codec *codec=NULL;Decoder*dec=NULL;
     Packet*packet=av_packet_alloc();Frame *frames[2]={av_frame_alloc(),av_frame_alloc()};
@@ -61,12 +66,18 @@ static int process_video(const char *path){
     const void* mkv=av_find_input_format("matroska");
     int attempt=!getenv("RAPTOR_SMALL")&&((size_t)cfg.first+1)*cfg.second>=65536&&
         ((size_t)cfg.first+1)*cfg.second<=(1<<24);
-    U hashes[LIMIT][32];unsigned fast=0;
 retry:
     if(!packet||!frames[0]||!frames[1]||!mkv||gray<0||avformat_open_input(&fmt,file,mkv,NULL)<0)goto done;
     int idx=av_find_best_stream(fmt,0,-1,-1,&codec,0);
     if(idx<0||!codec||codec!=avcodec_find_decoder_by_name("png"))goto done;
-    if(attempt){
+    if(preview.lanes){
+        if(verify_preview(&preview,fmt,idx,packet))fast=preview.count;
+        discard_preview(&preview);
+        if(!fast){
+            avformat_close_input(&fmt);
+            goto retry;
+        }
+    }else if(attempt){
         fast=fast_frames(fmt,idx,packet,hashes);
         if(!fast){
             avformat_close_input(&fmt);attempt=0;
@@ -108,6 +119,7 @@ retry:
     }
     if(count&&!(count%2)&&!fflush(stdout)&&!ferror(stdout))result=0;
 done:
+    discard_preview(&preview);
     av_frame_free(&frames[0]);av_frame_free(&frames[1]);av_packet_free(&packet);
     avcodec_free_context(&dec);avformat_close_input(&fmt);close(fd);
     if(result)fprintf(stderr,"invalid or incomplete gray8 PNG stream\n");
@@ -117,11 +129,10 @@ done:
 // Explicit batch mode keeps FFmpeg loaded across independent jobs. Each
 // output is a complete framehash document and ordinals restart per file.
 int main(int argc,char **argv){
-    if(avformat_version()>>16!=61||avcodec_version()>>16!=61||avutil_version()>>16!=59)return 2;
-    if(argc==2)return process_video(argv[1]);
+    if(argc==2)return process_video(argv[1],1);
     if(argc<3||strcmp(argv[1],"--batch"))return 2;
     for(int i=2;i<argc;++i){
-        int rc=process_video(argv[i]);
+        int rc=process_video(argv[i],i==2);
         if(rc)return rc;
     }
     return 0;

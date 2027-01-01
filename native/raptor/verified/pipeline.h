@@ -39,10 +39,7 @@ struct Pipeline {
                 need(source.size()==4&&source[1]=="png_gray8","expected gray8 PNG video");
                 schedule.first=number(source[2],8192);schedule.second=number(source[3],8192);
                 adapter="av";
-                libs={"-l:libavformat.so.61","-l:libavcodec.so.61","-l:libavutil.so.59","-lcrypto","-l:libdeflate.so.0"};
-                // Explicit opt-in after a successful full dependency link on this system.
-                const char* opt=getenv("RAPTOR_AV_LINK");
-                if(opt&&!strcmp(opt,"prechecked"))libs.insert(libs.begin(),"-Wl,--allow-shlib-undefined");
+                libs={"-ldl","-lcrypto","-l:libdeflate.so.0"};
             }else{
                 need(source.size()==3&&source[0]=="inflate"&&source[1]=="gzip","expected compressed block source");
                 schedule.first=number(source[2],262144);adapter="gz";libs={"-lz"};

@@ -206,13 +206,14 @@ int main(int argc,char**argv){
                 simplify_fold(plan);
                 fprintf(stderr,"fold operations=%zu->%zu\n",count,plan.nodes.size());
                 plan.wideFold=true;
-                if(flow.schedule.first<=4096)flow.schedule.policy=RP_PARTITION;
+                flow.schedule.policy=RP_ROWVIEW;
+                if(flow.schedule.first<=4096)flow.schedule.policy|=RP_PARTITION;
             }else if(flow.adapter=="av"){
                 flow.schedule.policy=RP_REUSE;
                 // Independent outputs can feed separate digest contexts once
                 // their last shared operation (the in-place map) has finished.
                 if(flow.schedule.first*flow.schedule.second>=(1u<<20))
-                    flow.schedule.policy|=RP_PLANES;
+                    flow.schedule.policy|=RP_PLANES|RP_AHEAD;
             }else if((flow.adapter=="members"||flow.adapter=="fastgz")&&
                      flow.schedule.first>=65536&&!flow.schedule.reverse){
                 flow.schedule.policy=RP_BATCH;

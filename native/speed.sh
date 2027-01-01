@@ -5,7 +5,7 @@ mkdir -p work results bin reference
 unset RAPTOR_THREADS RAPTOR_SMALL RAPTOR_STREAM RAPTOR_KERNEL_CACHE RAPTOR_AV_LINK RAPTOR_FULL_LINK
 export FIXCPU=$(python3 -c 'import os;print(min(os.sched_getaffinity(0)))')
 python3 baseline.py
-for tree in locked raptor; do
+for tree in staged raptor; do
     make -C "$tree" -j2
     make -C "$tree/verified" images -j2
 done
@@ -15,6 +15,7 @@ python3 fresh.py
 python3 speedbench.py build
 python3 speedbench.py check
 python3 policycheck.py
+python3 previewcheck.py
 python3 loweringcheck.py
 python3 membercheck.py
 python3 segmentcheck.py

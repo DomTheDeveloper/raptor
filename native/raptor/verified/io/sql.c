@@ -13,17 +13,23 @@ static int compare(const void *a,const void *b){
     if(x->sum==y->sum)return (x->id>y->id)-(x->id<y->id);
     return (x->sum>y->sum)==(int)cfg.reverse?-1:1;
 }
+extern int raptor_row_view(sqlite3_stmt *,sqlite3_int64 *,U **,U **);
 static int scan(sqlite3 *db,sqlite3_stmt *q,struct Group *groups){
     int rc;
     struct Window window={.budget=getenv("RAPTOR_SMALL")?0:SCAN_LIMIT};
     while((rc=sqlite3_step(q))==SQLITE_ROW){
-        if(sqlite3_column_type(q,0)!=SQLITE_INTEGER||
-           sqlite3_column_type(q,1)!=SQLITE_BLOB||sqlite3_column_type(q,2)!=SQLITE_BLOB)return 0;
-        sqlite3_int64 key=sqlite3_column_int64(q,0);
-        int n=sqlite3_column_bytes(q,1);
-        if(key<0||key>=cfg.first||n<=0||n>262144||n!=sqlite3_column_bytes(q,2))return 0;
-        U *a=(U*)sqlite3_column_blob(q,1),*b=(U*)sqlite3_column_blob(q,2);
-        if(!a||!b)return 0;
+        sqlite3_int64 key;
+        U *a,*b;
+        int n=(cfg.policy&RP_ROWVIEW)?raptor_row_view(q,&key,&a,&b):0;
+        if(!n){
+            if(sqlite3_column_type(q,0)!=SQLITE_INTEGER||
+               sqlite3_column_type(q,1)!=SQLITE_BLOB||sqlite3_column_type(q,2)!=SQLITE_BLOB)return 0;
+            key=sqlite3_column_int64(q,0);
+            n=sqlite3_column_bytes(q,1);
+            if(n!=sqlite3_column_bytes(q,2))return 0;
+            a=(U*)sqlite3_column_blob(q,1);b=(U*)sqlite3_column_blob(q,2);
+        }
+        if(key<0||key>=cfg.first||n<=0||n>262144||!a||!b)return 0;
         // Fold has no writable arguments. Do not retain borrowed row pointers.
         long delta=raptor_fold(a,b,n);
         struct Group *g=&groups[key];
