@@ -63,8 +63,15 @@ int main(int argc,char**argv){
         if(!rc)break;
         for(unsigned j=0;j<cfg.first;j+=cfg.tile){
             unsigned len=cfg.first-j<cfg.tile?cfg.first-j:cfg.tile;
-            if(take(s,b,len)!=1||raptor_inplace(a+j,b,len))goto done;
-            if(!cfg.reverse){
+            // Symmetric maps can keep the second result in a without
+            // copying it back after each tile, even in the serial path.
+#ifdef RP_STRICT
+            int swap=!cfg.reverse&&(cfg.policy&RP_SYMMETRIC);
+#else
+            int swap=0;
+#endif
+            if(take(s,b,len)!=1||raptor_inplace(swap?b:a+j,swap?a+j:b,len))goto done;
+            if(!cfg.reverse&&!swap){
                 // Retain the second output in the first plane's consumed region.
                 if(push(s,a+j,len))goto done;
                 memcpy(a+j,b,len);

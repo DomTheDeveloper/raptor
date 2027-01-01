@@ -8,16 +8,17 @@ enum { DEPTH=4 };
 struct Encoder {
     struct Stream *stream;
     U *planes[DEPTH];
+    unsigned reverse[DEPTH];
     sem_t ready,space;
     atomic_int failed;
 };
-static int write_pair(struct Stream *s,U *x){
+static int write_pair(struct Stream *s,U *x,unsigned reverse){
     U *y=x+cfg.first;
-    U *first=cfg.reverse?y:x,*second=cfg.reverse?x:y;
+    U *first=reverse?y:x,*second=reverse?x:y;
 #ifdef RP_STRICT
     // Only the private parser can coalesce feeds. It retains lookahead and
     // uses the original zlib block boundaries across calls.
-    if(s->out.opaque&&!cfg.reverse)return push(s,x,2u*cfg.first);
+    if(s->out.opaque&&!reverse)return push(s,x,2u*cfg.first);
 #endif
     // Keep the original tile boundaries for the ordinary deflater.
     for(unsigned j=0;j<cfg.first;j+=cfg.tile){
@@ -32,7 +33,7 @@ static void drain_queue(void *arg){
         acquire(&e->ready);
         U *p=e->planes[i];
         if(!p)return;
-        if(write_pair(e->stream,p)){
+        if(write_pair(e->stream,p,e->reverse[i])){
             atomic_store(&e->failed,1);
             release_slot(&e->space);
             return;
@@ -66,14 +67,23 @@ static int overlap_pairs(struct Stream *s,uint32_t footer[2]){
             acquire(&e.space);
             if(atomic_load(&e.failed))break;
             U *x=slots+i*2u*cfg.first,*y=x+cfg.first;
+            unsigned long before=s->in.total_in;
             int rc=take(s,x,2u*cfg.first);
-            if(rc!=1||raptor_inplace(x,y,cfg.first)){
+            // Compressed bytes consumed are a hint only. A member reset
+            // may change that estimate. Both layouts always give the same
+            // result when the compiler established input symmetry.
+            unsigned reverse=cfg.reverse;
+            if(!reverse&&(cfg.policy&RP_SYMMETRIC)&&s->out.opaque&&
+               s->in.total_in-before<cfg.first/2)reverse=1;
+            e.reverse[i]=reverse;
+            int swap=reverse!=cfg.reverse;
+            if(rc!=1||raptor_inplace(swap?y:x,swap?x:y,cfg.first)){
                 if(!rc&&seen)result=1;
                 e.planes[i]=NULL;
                 release_slot(&e.ready);
                 break;
             }
-            if(!cfg.reverse)footer[0]=crc32(footer[0],x,2u*cfg.first);
+            if(!reverse)footer[0]=crc32(footer[0],x,2u*cfg.first);
             else{
                 footer[0]=crc32(footer[0],y,cfg.first);
                 footer[0]=crc32(footer[0],x,cfg.first);

@@ -20,7 +20,7 @@ for i in 2 3 4 5; do
         adapter=fastgz
         inputs=(work/input.gz work/fresh.gz)
         libs=(-lz -l:libdeflate.so.0)
-        if [[ "$i" == 3 ]]; then app=gzip; adapter=strict; libs=(-DHAVE_HIDDEN upstream/zlib/{zutil,trees}.c -lz); fi
+        if [[ "$i" == 3 ]]; then app=gzip; adapter=strict; libs=(-DHAVE_HIDDEN upstream/zlib/zutil.c raptor/verified/io/queue_trees.c -lz); fi
         if [[ "$i" == 4 ]]; then app=members; adapter=members; fi
     fi
     gcc "${flags[@]}" -DAPP=$i labs/manual.c raptor/verified/io/$adapter.c "${libs[@]}" -o work/safe
@@ -49,6 +49,8 @@ done
 # Force the raw queue under instrumentation, including tiny and partial feeds.
 if (( $(python3 -c 'import os;print(len(os.sched_getaffinity(0)))') >= 3 )); then
     gcc "${flags[@]}" -DHAVE_HIDDEN -fvisibility=hidden labs/tokens.c \
-        upstream/zlib/{zutil,trees}.c -lz -o work/test-tokens
+        upstream/zlib/zutil.c raptor/verified/io/queue_trees.c -lz -o work/test-tokens
     python3 -c 'from tokencheck import check; check("work/test-tokens")'
 fi
+gcc "${flags[@]}" -DHAVE_HIDDEN -fvisibility=hidden labs/packcheck.c -o work/packcheck
+work/packcheck

@@ -895,6 +895,10 @@ void ZLIB_INTERNAL _tr_align(deflate_state *s) {
 /* ===========================================================================
  * Send the block data compressed using the given Huffman trees
  */
+/* RAPTOR modification. Only the separate native token queue uses this path. */
+#ifdef RAPTOR_PACK_HEADER
+#  include RAPTOR_PACK_HEADER
+#endif
 local void compress_block(deflate_state *s, const ct_data *ltree,
                           const ct_data *dtree) {
     unsigned dist;      /* distance of matched string */
@@ -903,6 +907,14 @@ local void compress_block(deflate_state *s, const ct_data *ltree,
     unsigned code;      /* the code to send */
     int extra;          /* number of extra bits to send */
 
+#ifdef RAPTOR_PACK_HEADER
+    if (s->sym_buf != s->pending_buf + s->lit_bufsize &&
+        s->lit_bufsize == 16384 && s->pending_buf_size == 65536 &&
+        s->sym_next <= 49149) {
+        pack_tokens(s, ltree, dtree);
+        return;
+    }
+#endif
     if (s->sym_next != 0) do {
 #ifdef LIT_MEM
         dist = s->d_buf[sx];

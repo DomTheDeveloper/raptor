@@ -22,7 +22,7 @@ def loops(d, writer):
         for app,adapter,lengths in jobs:
             assembly = ['.text']
             for tree,folder,symbol in [('raptor','bin','native_loop'),
-                                       ('overlap','reference','manual_loop')]:
+                                       ('tokens','reference','manual_loop')]:
                 exe = Path(folder,app+'-native')
                 image = Path(tree,'verified/io',adapter+'.rti').read_bytes()
                 assert image[:8]==b'RIMAGE03'
@@ -33,8 +33,7 @@ def loops(d, writer):
             assembly.append('.section .note.GNU-stack,"",@progbits')
             asm = d/'loops.S'
             asm.write_text('\n'.join(assembly)+'\n')
-            extra=['-DPRIOR_REVERSED'] if app=='gzip' else []
-            sp.run(['gcc','-O3',*extra,'labs/kernelrace.c',asm,'-o',d/'pair'],check=True)
+            sp.run(['gcc','-O3','labs/kernelrace.c',asm,'-o',d/'pair'],check=True)
             for n in lengths:
                 # Use the ordinary guard and equality checks. The second
                 # symbol now names the previous RAPTOR loop instead of C.

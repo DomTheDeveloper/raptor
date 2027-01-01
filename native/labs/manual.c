@@ -37,7 +37,11 @@ const struct Schedule raptor_schedule={3840,2160,261120,1,"",ENABLE(RP_REUSE)|ST
 const struct Schedule raptor_schedule={262144,1,65536,1,"",STAGE(RP_TOKENS)};
 #else
 #define WIRE_ORDER
+#ifdef PRIOR_TOKENS
 const struct Schedule raptor_schedule={262144,1,65536,0,"",RP_TOKENS};
+#else
+const struct Schedule raptor_schedule={262144,1,65536,0,"",RP_TOKENS|RP_SYMMETRIC};
+#endif
 #endif
 #elif APP==5
 const struct Schedule raptor_schedule={262144,1,65536,0,"",ENABLE(RP_BATCH)|JOIN_POLICY|STAGE(RP_RELEASE)};

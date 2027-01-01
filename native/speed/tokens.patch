@@ -1,0 +1,205 @@
+diff --git a/raptor/verified/Makefile b/raptor/verified/Makefile
+index b25d2a5..a5e2d49 100644
+--- a/raptor/verified/Makefile
++++ b/raptor/verified/Makefile
+@@ -58,8 +58,10 @@ io/av.o io/fastgz.o io/members.o: io/scratch.h
+ ZDIR = ../../upstream/zlib
+ io/word-%.o: $(ZDIR)/%.c $(wildcard $(ZDIR)/*.h) io/strict_match.h
+ 	$(CC) -std=gnu11 -O3 -march=native -fPIC -fwrapv -fvisibility=hidden -DHAVE_HIDDEN -ffunction-sections -fdata-sections -c $< -o $@
++io/queue_trees.o: IO_OPT += -DHAVE_HIDDEN -fvisibility=hidden
++io/queue_trees.o: io/pack_bits.h $(ZDIR)/trees.c $(wildcard $(ZDIR)/*.h)
+ io/strict.o: IO_OPT += -DHAVE_HIDDEN -fvisibility=hidden
+ io/strict.o: io/tokenize.h io/gz.c io/gzinput.h io/encode.h io/parallel.h io/strict_match.h $(ZDIR)/deflate.c $(wildcard $(ZDIR)/*.h)
+-io/gzword.o: io/strict.o io/word-zutil.o io/word-trees.o
++io/gzword.o: io/strict.o io/word-zutil.o io/queue_trees.o
+ 	ld -r $^ -o $@
+ io/members.o io/fastgz.o: io/early.h io/private_decoder.h
+diff --git a/raptor/verified/io/contract.h b/raptor/verified/io/contract.h
+index df4bd11..1445999 100644
+--- a/raptor/verified/io/contract.h
++++ b/raptor/verified/io/contract.h
+@@ -2,7 +2,7 @@
+ #include <stdint.h>
+ // Only compiler-checked constants cross the interface. The ELF symbol is
+ // read-only. SQL is generated solely from restricted identifiers.
+-enum { RP_PARTITION=1, RP_REUSE=2, RP_BATCH=4, RP_JOIN=8, RP_RELEASE=16, RP_TOKENS=32, RP_PLANES=64, RP_AHEAD=128, RP_ROWVIEW=256 };
++enum { RP_PARTITION=1, RP_REUSE=2, RP_BATCH=4, RP_JOIN=8, RP_RELEASE=16, RP_TOKENS=32, RP_PLANES=64, RP_AHEAD=128, RP_ROWVIEW=256, RP_SYMMETRIC=512 };
+ struct Schedule {
+     uint32_t first, second, tile, reverse;
+     char query[316];
+diff --git a/raptor/verified/io/encode.h b/raptor/verified/io/encode.h
+index db466ca..94232a9 100644
+--- a/raptor/verified/io/encode.h
++++ b/raptor/verified/io/encode.h
+@@ -8,16 +8,17 @@ enum { DEPTH=4 };
+ struct Encoder {
+     struct Stream *stream;
+     U *planes[DEPTH];
++    unsigned reverse[DEPTH];
+     sem_t ready,space;
+     atomic_int failed;
+ };
+-static int write_pair(struct Stream *s,U *x){
++static int write_pair(struct Stream *s,U *x,unsigned reverse){
+     U *y=x+cfg.first;
+-    U *first=cfg.reverse?y:x,*second=cfg.reverse?x:y;
++    U *first=reverse?y:x,*second=reverse?x:y;
+ #ifdef RP_STRICT
+     // Only the private parser can coalesce feeds. It retains lookahead and
+     // uses the original zlib block boundaries across calls.
+-    if(s->out.opaque&&!cfg.reverse)return push(s,x,2u*cfg.first);
++    if(s->out.opaque&&!reverse)return push(s,x,2u*cfg.first);
+ #endif
+     // Keep the original tile boundaries for the ordinary deflater.
+     for(unsigned j=0;j<cfg.first;j+=cfg.tile){
+@@ -32,7 +33,7 @@ static void drain_queue(void *arg){
+         acquire(&e->ready);
+         U *p=e->planes[i];
+         if(!p)return;
+-        if(write_pair(e->stream,p)){
++        if(write_pair(e->stream,p,e->reverse[i])){
+             atomic_store(&e->failed,1);
+             release_slot(&e->space);
+             return;
+@@ -66,14 +67,23 @@ static int overlap_pairs(struct Stream *s,uint32_t footer[2]){
+             acquire(&e.space);
+             if(atomic_load(&e.failed))break;
+             U *x=slots+i*2u*cfg.first,*y=x+cfg.first;
++            unsigned long before=s->in.total_in;
+             int rc=take(s,x,2u*cfg.first);
+-            if(rc!=1||raptor_inplace(x,y,cfg.first)){
++            // Compressed bytes consumed are a hint only. A member reset
++            // may change that estimate. Both layouts always give the same
++            // result when the compiler established input symmetry.
++            unsigned reverse=cfg.reverse;
++            if(!reverse&&(cfg.policy&RP_SYMMETRIC)&&s->out.opaque&&
++               s->in.total_in-before<cfg.first/2)reverse=1;
++            e.reverse[i]=reverse;
++            int swap=reverse!=cfg.reverse;
++            if(rc!=1||raptor_inplace(swap?y:x,swap?x:y,cfg.first)){
+                 if(!rc&&seen)result=1;
+                 e.planes[i]=NULL;
+                 release_slot(&e.ready);
+                 break;
+             }
+-            if(!cfg.reverse)footer[0]=crc32(footer[0],x,2u*cfg.first);
++            if(!reverse)footer[0]=crc32(footer[0],x,2u*cfg.first);
+             else{
+                 footer[0]=crc32(footer[0],y,cfg.first);
+                 footer[0]=crc32(footer[0],x,cfg.first);
+diff --git a/raptor/verified/io/gz.c b/raptor/verified/io/gz.c
+index db6b4f8..b3caba7 100644
+--- a/raptor/verified/io/gz.c
++++ b/raptor/verified/io/gz.c
+@@ -63,8 +63,15 @@ int main(int argc,char**argv){
+         if(!rc)break;
+         for(unsigned j=0;j<cfg.first;j+=cfg.tile){
+             unsigned len=cfg.first-j<cfg.tile?cfg.first-j:cfg.tile;
+-            if(take(s,b,len)!=1||raptor_inplace(a+j,b,len))goto done;
+-            if(!cfg.reverse){
++            // Symmetric maps can keep the second result in a without
++            // copying it back after each tile, even in the serial path.
++#ifdef RP_STRICT
++            int swap=!cfg.reverse&&(cfg.policy&RP_SYMMETRIC);
++#else
++            int swap=0;
++#endif
++            if(take(s,b,len)!=1||raptor_inplace(swap?b:a+j,swap?a+j:b,len))goto done;
++            if(!cfg.reverse&&!swap){
+                 // Retain the second output in the first plane's consumed region.
+                 if(push(s,a+j,len))goto done;
+                 memcpy(a+j,b,len);
+diff --git a/raptor/verified/io/pack_bits.h b/raptor/verified/io/pack_bits.h
+new file mode 100644
+index 0000000..0ef3223
+--- /dev/null
++++ b/raptor/verified/io/pack_bits.h
+@@ -0,0 +1,44 @@
++// Included inside the pinned zlib trees.c for the native queue only.
++// The queue owns a separate symbol array and a fresh 64 KiB output region.
++// A fixed block costs at most 31 bits per token (8+5+5+13), plus the
++// header and EOB. A dynamic block is chosen only if its rounded size is
++// smaller. Even with carry bits, 16383 tokens leave >2 KiB of slack.
++#include <stdint.h>
++#include <string.h>
++static void pack_tokens(deflate_state *s,const ct_data *lit,const ct_data *dist){
++    bi_flush(s);
++    uint64_t bits=s->bi_buf;
++    unsigned n=s->bi_valid;
++    Bytef *p=s->pending_buf+s->pending;
++    for(unsigned i=0;i<s->sym_next;i+=3){
++        unsigned d=s->sym_buf[i]|((unsigned)s->sym_buf[i+1]<<8);
++        unsigned v=s->sym_buf[i+2];
++        uint64_t code;
++        unsigned len;
++        if(!d){
++            code=lit[v].Code;
++            len=lit[v].Len;
++        }else{
++            unsigned l=_length_code[v],k=d_code(d-1);
++            const ct_data *a=lit+LITERALS+1+l,*b=dist+k;
++            // Length 258 has no extra bits and a placeholder base of zero.
++            uint64_t x=a->Code|((uint64_t)(v==255?0:v-base_length[l])<<a->Len);
++            uint64_t y=b->Code|((uint64_t)(d-1-base_dist[k])<<b->Len);
++            unsigned split=a->Len+extra_lbits[l];
++            code=x|(y<<split);
++            len=split+b->Len+extra_dbits[k];
++        }
++        // At most 7 carry bits and 15+5+15+13 new bits. Commit whole
++        // bytes only, overwriting the speculative suffix on the next store.
++        bits|=code<<n;
++        n+=len;
++        memcpy(p,&bits,sizeof bits);
++        p+=n>>3;
++        bits>>=n&~7u;
++        n&=7;
++    }
++    s->pending=(ulg)(p-s->pending_buf);
++    s->bi_buf=(ush)bits;
++    s->bi_valid=(int)n;
++    send_code(s,END_BLOCK,lit);
++}
+diff --git a/raptor/verified/io/queue_trees.c b/raptor/verified/io/queue_trees.c
+new file mode 100644
+index 0000000..ebfec09
+--- /dev/null
++++ b/raptor/verified/io/queue_trees.c
+@@ -0,0 +1,2 @@
++#define RAPTOR_PACK_HEADER "../../raptor/verified/io/pack_bits.h"
++#include "../../../upstream/zlib/trees.c"
+diff --git a/raptor/verified/kernel.cpp b/raptor/verified/kernel.cpp
+index 342f7e7..b6a4179 100644
+--- a/raptor/verified/kernel.cpp
++++ b/raptor/verified/kernel.cpp
+@@ -167,6 +167,19 @@ static void preflight(const string& src){
+             need(i+2<l.t.size()&&ident(l.t[i+1])&&l.t[i+2]=="]","expected a single loop index");
+     }
+ }
++// Swapping the two physical buffers is legal only if both checked
++// result programs are invariant under transposition of the byte inputs.
++static bool symmetric_pair(const Plan &plan){
++    for(unsigned u=0;u<65536;u++){
++        unsigned v=(u>>8)|((u&255)<<8);
++        if(v<u)continue;
++        for(int j=0;j<2;j++){
++            int x=optimal::candidate(plan.programs[j],u);
++            if(x<0||x!=optimal::candidate(plan.programs[j],v))return false;
++        }
++    }
++    return true;
++}
+ int main(int argc,char**argv){
+     try{
+         bool pipeline=argc==4&&!strcmp(argv[3],"--pipeline");
+@@ -231,7 +244,10 @@ int main(int argc,char**argv){
+             // matcher. Other levels retain the installed zlib adapter.
+             if(flow.adapter=="gz"&&flow.schedule.second==1){
+                 flow.adapter="gzword";
+-                if(wholePair)flow.schedule.policy|=RP_TOKENS;
++                if(wholePair){
++                    flow.schedule.policy|=RP_TOKENS;
++                    if(symmetric_pair(plan))flow.schedule.policy|=RP_SYMMETRIC;
++                }
+             }
+             if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
+             fprintf(stderr,"fused %s %s loops=%d->1 tile=%u scratch=%d->0 step=%u\n",flow.adapter.c_str(),

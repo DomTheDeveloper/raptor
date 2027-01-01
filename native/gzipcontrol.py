@@ -1,4 +1,4 @@
-"""Separate plane order from the new gzip parser using the same manual map."""
+"""Separate adaptive scheduling from packed Huffman writes using one C map."""
 import csv
 import json
 import os
@@ -14,16 +14,24 @@ from scalecheck import build
 def measure(root):
     meta = json.loads(P('work/machine.json').read_text())
     assert sorted(os.sched_getaffinity(0)) == meta['cpus']
+    # Relink the current queue with the ordinary zlib bit writer. Include
+    # both endpoints exactly as built for the original comparison.
+    original = root/'plain.o'
+    sp.run(['ld','-r','raptor/verified/io/strict.o','raptor/verified/io/word-zutil.o',
+            'tokens/verified/io/word-trees.o','-o',original],check=True)
     paths = []
-    for runtime in ('overlap','raptor'):
-        for layout in ('rolling','ordered'):
-            path = root / (runtime+'-'+layout)
-            cmd = [s.replace('raptor/verified/',runtime+'/verified/') if isinstance(s,str) else s
-                   for s in build_cmd('gzip','hand',path)]
-            if layout == 'rolling':
-                cmd.insert(1,'-DPRIOR_OVERLAP')
-            sp.run(cmd,check=True)
-            paths.append(path)
+    for name,obj,adaptive in [
+            ('prior','tokens/verified/io/gzword.o',False),
+            ('adaptive',original,True),
+            ('packed','raptor/verified/io/gzword.o',False),
+            ('both','raptor/verified/io/gzword.o',True)]:
+        path = root/name
+        cmd = build_cmd('gzip','hand',path)
+        cmd[cmd.index('raptor/verified/io/gzword.o')] = obj
+        if not adaptive:
+            cmd.insert(1,'-DPRIOR_TOKENS')
+        sp.run(cmd,check=True)
+        paths.append(path)
     assert digest(paths[0]) == meta['programs']['reference/gzip-hand']['sha256']
     assert digest(paths[3]) == meta['programs']['bin/gzip-hand']['sha256']
     fixtures = {name:(source('gzip',name),meta['outputs']['gzip-'+name]) for name in ('base','fresh')}
@@ -58,7 +66,7 @@ def report():
         rows = list(csv.DictReader(f))
     assert len(rows)==640
     for name in ('base','fresh','frames','pages'):
-        for v in ('overlap-rolling','overlap-ordered','raptor-rolling','raptor-ordered'):
+        for v in ('prior','adaptive','packed','both'):
             sample = [r for r in rows if r['dataset']==name and r['variant']==v]
             assert [int(r['round']) for r in sample]==list(range(40))
             assert all(sorted(int(r['position']) for r in sample[i:i+4])==list(range(4))

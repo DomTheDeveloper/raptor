@@ -44,6 +44,6 @@ if __name__ == '__main__':
         exe = Path(folder) / 'tokens'
         sp.run(['gcc', '-pthread', '-std=gnu11', '-march=native', '-O3',
                 '-DHAVE_HIDDEN', '-fvisibility=hidden', 'labs/tokens.c',
-                'upstream/zlib/zutil.c', 'upstream/zlib/trees.c', '-lz', '-o', exe],
+                'upstream/zlib/zutil.c', 'raptor/verified/io/queue_trees.c', '-lz', '-o', exe],
                check=True)
         check(exe)

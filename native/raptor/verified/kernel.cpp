@@ -167,6 +167,19 @@ static void preflight(const string& src){
             need(i+2<l.t.size()&&ident(l.t[i+1])&&l.t[i+2]=="]","expected a single loop index");
     }
 }
+// Swapping the two physical buffers is legal only if both checked
+// result programs are invariant under transposition of the byte inputs.
+static bool symmetric_pair(const Plan &plan){
+    for(unsigned u=0;u<65536;u++){
+        unsigned v=(u>>8)|((u&255)<<8);
+        if(v<u)continue;
+        for(int j=0;j<2;j++){
+            int x=optimal::candidate(plan.programs[j],u);
+            if(x<0||x!=optimal::candidate(plan.programs[j],v))return false;
+        }
+    }
+    return true;
+}
 int main(int argc,char**argv){
     try{
         bool pipeline=argc==4&&!strcmp(argv[3],"--pipeline");
@@ -231,7 +244,10 @@ int main(int argc,char**argv){
             // matcher. Other levels retain the installed zlib adapter.
             if(flow.adapter=="gz"&&flow.schedule.second==1){
                 flow.adapter="gzword";
-                if(wholePair)flow.schedule.policy|=RP_TOKENS;
+                if(wholePair){
+                    flow.schedule.policy|=RP_TOKENS;
+                    if(symmetric_pair(plan))flow.schedule.policy|=RP_SYMMETRIC;
+                }
             }
             if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
             fprintf(stderr,"fused %s %s loops=%d->1 tile=%u scratch=%d->0 step=%u\n",flow.adapter.c_str(),
