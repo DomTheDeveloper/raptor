@@ -4,24 +4,41 @@ from speedbench import binary, labels
 import numpy as np
 import hashlib, csv, tempfile
 
-def generate(d):
-    movie=d/'unique.mkv'
+def make_planes(d):
     expected=[]
     frame=3840*2160
     # Extend the fresh clip with new pixel values. Compute the oracle
     # from the raw planes, independently of both native implementations.
     with (d/'planes.gray').open('wb') as dest:
-        for offset in (0,79,161):
+        for offset_index,offset in enumerate((0,79,161)):
             with open('work/fresh.gray','rb') as src:
                 for _ in range(3):
-                    x,y=[(np.frombuffer(src.read(frame),dtype='uint8')+np.uint8(offset)).astype('uint16')
-                         for _ in range(2)]
-                    for plane in (x,y):
-                        dest.write(plane.astype('uint8').tobytes())
-                    for k in (np.minimum(x,y),np.maximum(x,y)):
-                        result=((k+(x+y+1)//2+1)//2).astype('uint8')
-                        expected.append(hashlib.sha256(result.tobytes()).hexdigest())
+                    # Keep one strip of each plane in memory. The raw
+                    # file remains planar and the hash order stays fixed.
+                    begin=src.tell()
+                    hashes=[hashlib.sha256(),hashlib.sha256()]
+                    for at in range(0,frame,3840*64):
+                        n=min(frame-at,3840*64)
+                        planes=[]
+                        for lane in range(2):
+                            src.seek(begin+lane*frame+at)
+                            buf=np.frombuffer(src.read(n),dtype='uint8')+np.uint8(offset)
+                            assert len(buf)==n
+                            dest.seek(offset_index*6*frame+begin+lane*frame+at)
+                            dest.write(buf)
+                            planes.append(buf.astype('uint16'))
+                        x,y=planes
+                        for h,k in zip(hashes,(np.minimum(x,y),np.maximum(x,y))):
+                            h.update(((k+(x+y+1)//2+1)//2).astype('uint8'))
+                    src.seek(begin+2*frame)
+                    expected.extend(h.hexdigest() for h in hashes)
     assert len(set(expected))==18
+    return expected
+
+
+def generate(d):
+    movie=d/'unique.mkv'
+    expected=make_planes(d)
     sp.run(['ffmpeg','-v','error','-nostdin','-f','rawvideo','-s','3840x2160','-pix_fmt','gray',
             '-i',d/'planes.gray','-c:v','png','-compression_level','3','-pred','up',
             '-threads','1','-y',movie],check=True)

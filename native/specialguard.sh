@@ -11,3 +11,8 @@ gcc "${flags[@]}" "$d/inline.c" -o "$d/ops"
 gcc "${flags[@]}" -Dmain=op_test -c "$d/inline.c" -o "$d/inline.o"
 gcc "${flags[@]}" labs/guard.c "$d/inline.o" -o "$d/guards"
 "$d/guards"
+gcc "${flags[@]}" labs/widecopy.c -lz -o "$d/copy"
+"$d/copy"
+gcc "${flags[@]}" -pthread -DRP_WIDE_MATCH -DHAVE_HIDDEN -fvisibility=hidden \
+    labs/tokens.c upstream/zlib/zutil.c raptor/verified/io/queue_trees.c -lz -o "$d/tokens"
+python3 -c 'import sys,tokencheck; tokencheck.check(sys.argv[1])' "$d/tokens"

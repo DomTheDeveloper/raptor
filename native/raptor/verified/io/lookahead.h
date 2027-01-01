@@ -51,6 +51,8 @@ static void preview_lane(void *arg){
     struct Scratch s={.dec=libdeflate_alloc_decompressor()};
     if(!s.dec)return;
     struct FrameInfo v[2]={0};
+    U *packed=NULL;
+    size_t capacity=0;
     for(int k=0;k<2;k++){
         s.rows[k]=scratch_alloc(raw);
         if(!s.rows[k])goto done;
@@ -62,20 +64,21 @@ static void preview_lane(void *arg){
         if(p->source[i]!=i||ordinal++%p->lanes!=l->id)continue;
         for(int k=0;k<2;k++){
             struct PacketInfo packet=p->packet[i+k];
-            // gray_packet compacts IDAT in place. Keep the source snapshot
-            // immutable for comparison with packets returned by FFmpeg.
-            packet.data=malloc(packet.size);
-            if(!packet.data)goto done;
-            memcpy(packet.data,p->packet[i+k].data,packet.size);
-            int ok=gray_packet(&s,packet,k);
-            free(packet.data);
+            // Keep the original chunks immutable for the demux check.
+            // Concatenate only validated IDAT payloads into reusable space.
+            if(capacity<(size_t)packet.size){
+                U *buf=realloc(packed,packet.size);
+                if(!buf)goto done;
+                packed=buf;capacity=packet.size;
+            }
+            int ok=unpack_plane(&s,packet,k,packed);
             if(!ok)goto done;
         }
         if(pair(v,p->hashes+i))goto done;
     }
     l->ok=1;
 done:
-    free(s.rows[0]);free(s.rows[1]);
+    free(packed);free(s.rows[0]);free(s.rows[1]);
     libdeflate_free_decompressor(s.dec);
 }
 static void discard_preview(struct Preview *p){

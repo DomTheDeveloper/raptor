@@ -588,6 +588,21 @@ have_decode_tables:
 		 * overrun.  FASTLOOP_MAX_BYTES_WRITTEN needs to be updated if
 		 * the maximum possible overrun here is changed.
 		 */
+#if defined(RP_WIDE_COPY) && defined(__AVX2__)
+		/* RAPTOR: the 64-bit fast loop reserves 39 excess output
+		 * bytes. A 32-byte step uses at most 31. Each individual
+		 * source span precedes its destination, even when the next
+		 * step refers to bytes we just produced. Never use this in
+		 * the final checked loop, which has no such padding. */
+		STATIC_ASSERT(5 * WORDBYTES >= 32);
+		if (offset >= 32) {
+			do {
+				memcpy(dst, src, 32);
+				dst += 32;
+				src += 32;
+			} while (dst < out_next);
+		} else
+#endif
 		if (UNALIGNED_ACCESS_IS_FAST && offset >= WORDBYTES) {
 			store_word_unaligned(load_word_unaligned(src), dst);
 			src += WORDBYTES;

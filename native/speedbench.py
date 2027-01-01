@@ -14,7 +14,7 @@ def binary(app, index):
 
 def build():
     for a in allapps + ['members']:
-        for i, compiler in [(0, 'adaptive'), (2, 'raptor')]:
+        for i, compiler in [(0, 'specialized'), (2, 'raptor')]:
             sp.run([compiler+'/raptorc', 'programs/'+a+'.rap', '--pipeline', binary(a,i)], check=True)
             if a == 'members':
                 cmd = ['gcc','-O3','-march=native','-fPIC','-fwrapv','-ffunction-sections',
@@ -31,28 +31,44 @@ def build():
 
 
 def specialize():
-    io = 'raptor/verified/io/'
+    # Rebuild the previous opt-in driver as well as the new one. Ordinary
+    # images are used only for the ABI and standalone loop checks above.
+    previous = P('work/previous-control.c')
+    previous.write_text(P('labs/specialized.c').read_text().replace(
+        '#include "manual.c"', P('labs/manual.c').read_text()).replace(
+        '../raptor/verified/', '../specialized/verified/'))
+    compile_drivers('specialized',0,str(previous))
+    compile_drivers('raptor',2,'labs/specialized.c')
+
+
+def compile_drivers(tree,index,control):
+    io = tree+'/verified/io/'
     extra = {'sqlite': [io+'sqlite3.o','-lm','-ldl','-pthread'],
              'video': ['-ldl','-lcrypto','-l:libdeflate.so.0'],
              'gzip': ['-DRP_FAST_CRC','-DHAVE_HIDDEN','-fvisibility=hidden',io+'word-zutil.o',io+'queue_trees.o','-l:libdeflate.so.0','-lz'],
              'members': ['-lz','-l:libdeflate.so.0'],
              'fastgzip': ['-lz','-l:libdeflate.so.0']}
+    if index == 2:
+        extra['gzip'].append('-DRP_WIDE_MATCH')
+        for name in ('members','fastgzip'):
+            extra[name].append('-DRP_WIDE_COPY')
     stats = {}
     for a, app in zip(allapps+['members'], [1,2,3,5,4]):
         manual = ['gcc','-Wl,--gc-sections','-pthread','-std=gnu11','-O3','-march=native',
-                  '-fPIC','-fwrapv','-ffunction-sections','-fdata-sections','-I'+io,'-Iupstream',
-                  '-DAPP='+str(app), *(['-DPAIR128'] if app!=1 else []),'labs/specialized.c',
+                  '-fPIC','-fwrapv','-ffunction-sections','-fdata-sections','-I'+io,'-Iupstream','-Ilabs',
+                  '-DAPP='+str(app), *(['-DPAIR128'] if app!=1 else []),control,
                   '-s','-Wl,--build-id=none,--rosegment,-z,nosectionheader,-z,pack-relative-relocs',
-                  *extra[a],'-o',binary(a,3)]
-        driver = ['raptor/raptorc','programs/'+a+'.rap','--pipeline']
+                  *extra[a],'-o',binary(a,index+1)]
+        driver = [tree+'/raptorc','programs/'+a+'.rap','--pipeline']
+        ordinary = digest(binary(a,index))
         for variant, cmd in [('prepared', [*driver, 'work/prepared']),
-                             ('specialized', ['env','RAPTOR_SPECIALIZE=1',*driver,binary(a,2)]),
+                             ('specialized', ['env','RAPTOR_SPECIALIZE=1',*driver,binary(a,index)]),
                              ('manual',manual)]:
             stats[a+'-'+variant] = probe(cmd,'build')
-        assert digest('work/prepared') == digest(binary(a,0))
-        assert digest(binary(a,2)) != digest('work/prepared')
-        print('PASS specialized build',a,flush=True)
-    P('work/builds.json').write_text(json.dumps(stats,indent=2)+'\n')
+        assert digest('work/prepared') == ordinary
+        assert digest(binary(a,index)) != digest('work/prepared')
+        print('PASS specialized build',tree,a,flush=True)
+    P('work/builds.json' if index else 'work/prior-builds.json').write_text(json.dumps(stats,indent=2)+'\n')
 
 
 def source(a,d):

@@ -9,6 +9,11 @@ inline string specializedUnit(const Pipeline& f,const Plan& p){
     need(f.adapter=="sql"||f.adapter=="av"||f.adapter=="gz"||
          f.adapter=="gzword"||f.adapter=="fastgz"||f.adapter=="members","unknown driver");
     ostringstream out;
+    // Only the private decoder has an explicit fast-loop slack contract.
+    // The strict level-one matcher must preserve zlib's first mismatch.
+    if((s.policy&RP_RELEASE)&&(f.adapter=="fastgz"||f.adapter=="members"))
+        out<<"#define RP_WIDE_COPY 1\n";
+    if(f.adapter=="gzword"&&(s.policy&RP_TOKENS))out<<"#define RP_WIDE_MATCH 1\n";
     out<<"#define _GNU_SOURCE\n#include \"contract.h\"\n#include <immintrin.h>\n"
        <<"const struct Schedule raptor_schedule={"<<s.first<<","<<s.second<<","
        <<s.tile<<","<<s.reverse<<",{";

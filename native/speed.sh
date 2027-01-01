@@ -6,7 +6,7 @@ unset RAPTOR_SPECIALIZE RAPTOR_THREADS RAPTOR_SMALL RAPTOR_STREAM RAPTOR_KERNEL_
 export RAPTOR_BENCH_BLOCKS=${RAPTOR_BENCH_BLOCKS:-20}
 export FIXCPU=$(python3 -c 'import os;print(min(os.sched_getaffinity(0)))')
 python3 baseline.py
-for tree in adaptive raptor; do
+for tree in specialized raptor; do
     make -C "$tree" -j2
     make -C "$tree/verified" images -j2
 done
@@ -26,6 +26,8 @@ bash sanity.sh
 python3 kernelrace.py
 python3 loopstats.py
 python3 speedbench.py specialize
+python3 previewcheck.py
+python3 segmentcheck.py
 python3 speedbench.py check
 python3 specialcheck.py
 bash specialguard.sh

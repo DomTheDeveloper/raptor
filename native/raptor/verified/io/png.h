@@ -26,7 +26,7 @@ struct Scratch {
     struct libdeflate_decompressor *dec;
     U *rows[2];
 };
-static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
+static int unpack_plane(struct Scratch*s,struct PacketInfo v,unsigned slot,U *packed){
     const unsigned w=cfg.first,h=cfg.second,stride=w+1;
     const size_t raw=(size_t)stride*h;
     if(v.size<45||v.size>(1<<24)||!v.data||v.flags!=1)return 0;
@@ -46,7 +46,7 @@ static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
             if(!len||used+len>raw)return 0;
             // A writable packet owns its bytes. The packed prefix ends
             // before the next chunk, but can overlap this payload.
-            memmove(v.data+used,data,len);used+=len;
+            memmove(packed+used,data,len);used+=len;
         }else if(!memcmp(p+4,"pHYs",4)){
             if(phys++||used||len!=9||data[8]>1)return 0;
         }else if(!memcmp(p+4,"IEND",4)){
@@ -57,7 +57,7 @@ static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
     }
     U *out=s->rows[slot];
     size_t read=0,written=0;
-    if(!done||libdeflate_zlib_decompress_ex(s->dec,v.data,used,out,raw,&read,&written)||
+    if(!done||libdeflate_zlib_decompress_ex(s->dec,packed,used,out,raw,&read,&written)||
        read!=used||written!=raw)return 0;
     for(unsigned y=0;y<h;y++){
         U *row=out+(size_t)y*stride;
@@ -76,6 +76,9 @@ static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
         }else if(row[0])return 0;
     }
     return 1;
+}
+static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
+    return unpack_plane(s,v,slot,v.data);
 }
 #define LIMIT 256
 #include "parallel.h"

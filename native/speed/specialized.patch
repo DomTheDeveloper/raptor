@@ -1,0 +1,132 @@
+diff --git a/raptor/verified/io/lookahead.h b/raptor/verified/io/lookahead.h
+index 7b5872b..74997b1 100644
+--- a/raptor/verified/io/lookahead.h
++++ b/raptor/verified/io/lookahead.h
+@@ -51,6 +51,8 @@ static void preview_lane(void *arg){
+     struct Scratch s={.dec=libdeflate_alloc_decompressor()};
+     if(!s.dec)return;
+     struct FrameInfo v[2]={0};
++    U *packed=NULL;
++    size_t capacity=0;
+     for(int k=0;k<2;k++){
+         s.rows[k]=scratch_alloc(raw);
+         if(!s.rows[k])goto done;
+@@ -62,20 +64,21 @@ static void preview_lane(void *arg){
+         if(p->source[i]!=i||ordinal++%p->lanes!=l->id)continue;
+         for(int k=0;k<2;k++){
+             struct PacketInfo packet=p->packet[i+k];
+-            // gray_packet compacts IDAT in place. Keep the source snapshot
+-            // immutable for comparison with packets returned by FFmpeg.
+-            packet.data=malloc(packet.size);
+-            if(!packet.data)goto done;
+-            memcpy(packet.data,p->packet[i+k].data,packet.size);
+-            int ok=gray_packet(&s,packet,k);
+-            free(packet.data);
++            // Keep the original chunks immutable for the demux check.
++            // Concatenate only validated IDAT payloads into reusable space.
++            if(capacity<(size_t)packet.size){
++                U *buf=realloc(packed,packet.size);
++                if(!buf)goto done;
++                packed=buf;capacity=packet.size;
++            }
++            int ok=unpack_plane(&s,packet,k,packed);
+             if(!ok)goto done;
+         }
+         if(pair(v,p->hashes+i))goto done;
+     }
+     l->ok=1;
+ done:
+-    free(s.rows[0]);free(s.rows[1]);
++    free(packed);free(s.rows[0]);free(s.rows[1]);
+     libdeflate_free_decompressor(s.dec);
+ }
+ static void discard_preview(struct Preview *p){
+diff --git a/raptor/verified/io/png.h b/raptor/verified/io/png.h
+index 330bce1..dd3703b 100644
+--- a/raptor/verified/io/png.h
++++ b/raptor/verified/io/png.h
+@@ -26,7 +26,7 @@ struct Scratch {
+     struct libdeflate_decompressor *dec;
+     U *rows[2];
+ };
+-static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
++static int unpack_plane(struct Scratch*s,struct PacketInfo v,unsigned slot,U *packed){
+     const unsigned w=cfg.first,h=cfg.second,stride=w+1;
+     const size_t raw=(size_t)stride*h;
+     if(v.size<45||v.size>(1<<24)||!v.data||v.flags!=1)return 0;
+@@ -46,7 +46,7 @@ static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
+             if(!len||used+len>raw)return 0;
+             // A writable packet owns its bytes. The packed prefix ends
+             // before the next chunk, but can overlap this payload.
+-            memmove(v.data+used,data,len);used+=len;
++            memmove(packed+used,data,len);used+=len;
+         }else if(!memcmp(p+4,"pHYs",4)){
+             if(phys++||used||len!=9||data[8]>1)return 0;
+         }else if(!memcmp(p+4,"IEND",4)){
+@@ -57,7 +57,7 @@ static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
+     }
+     U *out=s->rows[slot];
+     size_t read=0,written=0;
+-    if(!done||libdeflate_zlib_decompress_ex(s->dec,v.data,used,out,raw,&read,&written)||
++    if(!done||libdeflate_zlib_decompress_ex(s->dec,packed,used,out,raw,&read,&written)||
+        read!=used||written!=raw)return 0;
+     for(unsigned y=0;y<h;y++){
+         U *row=out+(size_t)y*stride;
+@@ -77,6 +77,9 @@ static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
+     }
+     return 1;
+ }
++static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
++    return unpack_plane(s,v,slot,v.data);
++}
+ #define LIMIT 256
+ #include "parallel.h"
+ #include "scratch.h"
+diff --git a/raptor/verified/io/strict_match.h b/raptor/verified/io/strict_match.h
+index 0277ede..3686170 100644
+--- a/raptor/verified/io/strict_match.h
++++ b/raptor/verified/io/strict_match.h
+@@ -2,6 +2,9 @@
+ // Keep the original chain order, distance cutoff, and first longest match.
+ // Never examine bytes beyond the caller's available lookahead.
+ #include <stdint.h>
++#if defined(RP_WIDE_MATCH) && defined(__AVX2__)
++#include <immintrin.h>
++#endif
+ static inline unsigned rp_match(deflate_state *s,IPos cur){
+     const Bytef *scan=s->window+s->strstart;
+     unsigned best=2,n=s->lookahead<MAX_MATCH?s->lookahead:MAX_MATCH;
+@@ -18,6 +21,17 @@ static inline unsigned rp_match(deflate_state *s,IPos cur){
+             if(word==prefix){
+                 s->match_start=cur;
+                 unsigned k=8;
++#if defined(RP_WIDE_MATCH) && defined(__AVX2__)
++                // Only compare complete vectors inside the live lookahead.
++                // A mismatch mask preserves the first differing byte.
++                while(n-k>=32){
++                    __m256i x=_mm256_loadu_si256((const __m256i_u*)(scan+k));
++                    __m256i y=_mm256_loadu_si256((const __m256i_u*)(p+k));
++                    unsigned diff=~(unsigned)_mm256_movemask_epi8(_mm256_cmpeq_epi8(x,y));
++                    if(diff)return k+__builtin_ctz(diff);
++                    k+=32;
++                }
++#endif
+                 while(n-k>=8){
+                     uint64_t x,y;
+                     memcpy(&x,scan+k,8);memcpy(&y,p+k,8);
+diff --git a/raptor/verified/specialize.h b/raptor/verified/specialize.h
+index d89fb99..2f45f84 100644
+--- a/raptor/verified/specialize.h
++++ b/raptor/verified/specialize.h
+@@ -9,6 +9,11 @@ inline string specializedUnit(const Pipeline& f,const Plan& p){
+     need(f.adapter=="sql"||f.adapter=="av"||f.adapter=="gz"||
+          f.adapter=="gzword"||f.adapter=="fastgz"||f.adapter=="members","unknown driver");
+     ostringstream out;
++    // Only the private decoder has an explicit fast-loop slack contract.
++    // The strict level-one matcher must preserve zlib's first mismatch.
++    if((s.policy&RP_RELEASE)&&(f.adapter=="fastgz"||f.adapter=="members"))
++        out<<"#define RP_WIDE_COPY 1\n";
++    if(f.adapter=="gzword"&&(s.policy&RP_TOKENS))out<<"#define RP_WIDE_MATCH 1\n";
+     out<<"#define _GNU_SOURCE\n#include \"contract.h\"\n#include <immintrin.h>\n"
+        <<"const struct Schedule raptor_schedule={"<<s.first<<","<<s.second<<","
+        <<s.tile<<","<<s.reverse<<",{";
