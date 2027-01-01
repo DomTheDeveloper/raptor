@@ -11,6 +11,7 @@ for i in 2 3 4 5; do
         app=video
         adapter=av
         inputs=(work/test.mkv work/fresh.mkv)
+        if [[ -e work/long.mkv ]];then inputs+=(work/long.mkv); fi
         libs=("${av[@]}")
     else
         app=fastgzip
@@ -28,7 +29,7 @@ for i in 2 3 4 5; do
     done
     gcc "${flags[@]}" -DAPP=$i labs/manual.c labs/no_threads.c -Wl,--wrap=pthread_create \
         raptor/verified/io/$adapter.c "${libs[@]}" -o work/serial
-    work/serial "${inputs[1]}" >work/serial.out
+    work/serial "${inputs[-1]}" >work/serial.out
     cmp work/safe.out work/serial.out
     echo PASS "$app" failed thread launch
 done

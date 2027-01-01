@@ -8,7 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp"/{bin,reference,work}
 for path in bin reference; do
     tree=raptor
-    if [[ "$path" == reference ]]; then tree=checkpoint; fi
+    if [[ "$path" == reference ]]; then tree=anchor; fi
     for spec in 'gzip gz 3' 'fastgzip fastgz 5' 'members members 4'; do
         read -r app adapter id <<< "$spec"
         gcc -std=gnu11 -Wall -Wextra -O2 -pthread -DAPP="$id" labs/portable.c \

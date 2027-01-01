@@ -18,7 +18,7 @@ static U* guarded(void){
 int main(int argc,char**argv){
     assert(argc==2);
     int step=atoi(argv[1]);
-    assert(step==1||step==64||step==128);
+    assert(step==1||step==64||step==128||step==256);
     U *A=guarded(),*B=guarded();
     long lens[]={1,2,63,64,65,127,128,129,191,192,193,255,256,257,3840,16384,65536,65537,131072,261120,262016,262080,262143,CAP};
     for(int m=0;m<3;m++){

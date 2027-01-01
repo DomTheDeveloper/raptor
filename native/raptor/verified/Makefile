@@ -31,7 +31,7 @@ io/fastgz.o: IO_OPT = -Os
 IO_OPT = -O3
 io/%.o: io/%.c io/contract.h io/avprefix.h
 	$(CC) -pthread -std=gnu11 $(IO_OPT) -march=native -fPIC -fwrapv -Wall -Wextra -ffunction-sections -fdata-sections -I../../upstream -c $< -o $@
-io/sqlite3.o: ../../upstream/sqlite3.c Makefile
+io/sqlite3.o: io/sqlite_unix.c ../../upstream/sqlite3.c Makefile
 	$(CC) -Os -ffunction-sections -fdata-sections -march=native -DSQLITE_THREADSAFE=1 -DSQLITE_DIRECT_OVERFLOW_READ=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_OMIT_LOAD_EXTENSION -fPIC -c $< -o $@
 
 io/members.o io/gz.o: io/gzinput.h
@@ -47,8 +47,8 @@ io/%.rti: io/%.o io/slots.S io/prepare.py Makefile
 	python3 io/prepare.py $@ $(CC) $(LIBS)
 io/av.o: io/png.h io/inflate.h
 io/fastgz.o: io/segments.h io/inflate.h io/block.h io/gz.c io/gzinput.h
-io/sql.o: io/scan.h
-io/gz.o io/members.o io/av.o io/fastgz.o: io/parallel.h
+io/sql.o: io/scan.h io/partition.h
+io/sql.o io/gz.o io/members.o io/av.o io/fastgz.o: io/parallel.h
 io/fastgz.o io/gz.o: io/encode.h
 io/members.o: io/block.h io/inflate.h
 io/av.o io/fastgz.o io/members.o: io/scratch.h

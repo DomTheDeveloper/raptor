@@ -1,19 +1,26 @@
 // Independent manual binding for the same interface and streaming schedule.
 #include "../raptor/verified/io/contract.h"
+// Match the new runtime policies in the current control. Set ORIGINAL
+// to bind the prior runtime with the original zero-padded schedule.
+#ifdef ORIGINAL
+#define ENABLE(x) 0
+#else
+#define ENABLE(x) (x)
+#endif
 #if APP==1
 #define FOLD
-const struct Schedule raptor_schedule={16,0,0,1,"SELECT [batch],[a],[b] FROM [tiles]"};
+const struct Schedule raptor_schedule={16,0,0,1,"SELECT [batch],[a],[b] FROM [tiles]",ENABLE(RP_PARTITION)};
 #elif APP==2
-const struct Schedule raptor_schedule={3840,2160,261120,1,""};
+const struct Schedule raptor_schedule={3840,2160,261120,1,"",ENABLE(RP_REUSE)};
 #elif APP==3
 const struct Schedule raptor_schedule={262144,1,65536,1,""};
 #elif APP==5
-const struct Schedule raptor_schedule={262144,1,65536,0,""};
+const struct Schedule raptor_schedule={262144,1,65536,0,"",ENABLE(RP_BATCH)};
 #elif APP==4
 #ifdef PRIOR_MEMBERS
 const struct Schedule raptor_schedule={262144,1,262144,1,""};
 #else
-const struct Schedule raptor_schedule={262144,1,262144,0,""};
+const struct Schedule raptor_schedule={262144,1,262144,0,"",ENABLE(RP_BATCH)};
 #endif
 #else
 #error unknown app

@@ -9,7 +9,7 @@ static bool emitImage(const string& root,const Pipeline& flow,const Plan& plan,c
     need(fd>=0,"cannot read runtime image");
     string image=readFd(fd,16u<<20);close(fd);
     constexpr size_t head=24;
-    need(image.size()>=head+sizeof(Elf64_Ehdr)+32&&image.compare(0,8,"RIMAGE02")==0&&
+    need(image.size()>=head+sizeof(Elf64_Ehdr)+32&&image.compare(0,8,"RIMAGE03")==0&&
          image.substr(8,8)==string(flow.adapter).append(8-flow.adapter.size(),'\0'),"wrong runtime image");
     size_t end=image.size()-32;
     unsigned char hash[32];
@@ -22,9 +22,9 @@ static bool emitImage(const string& root,const Pipeline& flow,const Plan& plan,c
         need(at+size<=end&&image.compare(at,size,string(size,char(fill)))==0,"bad image layout");
         return at;
     };
-    size_t body=region(16,320,0xcc),config=region(20,sizeof(Schedule),0xa7);
+    size_t body=region(16,448,0xcc),config=region(20,sizeof(Schedule),0xa7);
     string code=X86{}.run(plan);
-    need(code.size()<=320,"oversized kernel");
+    need(code.size()<=448,"oversized kernel");
     memcpy(image.data()+body,code.data(),code.size());
     memcpy(image.data()+config,&flow.schedule,sizeof(Schedule));
     string temp=target+".XXXXXX";

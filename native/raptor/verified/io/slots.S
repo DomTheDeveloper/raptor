@@ -4,7 +4,7 @@
 .globl BODY
 .type BODY,@function
 BODY:
-.fill 320,1,0xcc
+.fill 448,1,0xcc
 .size BODY,.-BODY
 .section .rodata
 .p2align 3

@@ -15,7 +15,11 @@ struct Batch {
     atomic_uint next;
     unsigned count;
     U *data,*out;
-    size_t cap,lengths[256];
+    size_t cap;
+    atomic_size_t lengths[256];
+    pthread_mutex_t writer;
+    unsigned published;
+    int failed;
 };
 
 struct Member {
@@ -32,6 +36,15 @@ static void compress_pair(void *arg){
     if(raptor_inplace(m->input+cfg.reverse*n,m->input+(1-cfg.reverse)*n,n))return;
     m->len=libdeflate_gzip_compress(m->compressor,m->input,2*n,m->output,m->cap);
 }
+static void drain_ready(struct Batch *b){
+    while(!b->failed&&b->published<b->count){
+        unsigned i=b->published;
+        size_t len=atomic_load_explicit(&b->lengths[i],memory_order_acquire);
+        if(!len)break;
+        if(fwrite(b->out+i*b->cap,1,len,stdout)!=len)b->failed=1;
+        else b->published++;
+    }
+}
 static void compress_batch(void *arg){
     struct Member *m=arg;
     struct Batch *b=m->batch;
@@ -41,7 +54,13 @@ static void compress_batch(void *arg){
         m->input=b->data+id*2*cfg.first;
         m->output=b->out+id*b->cap;
         compress_pair(m);
-        b->lengths[id]=m->len;
+        atomic_store_explicit(&b->lengths[id],m->len,memory_order_release);
+        // A ready prefix can drain while other threads encode. Never
+        // wait for the writer on a worker. A final drain follows the joins.
+        if((cfg.policy&RP_BATCH)&&!pthread_mutex_trylock(&b->writer)){
+            drain_ready(b);
+            pthread_mutex_unlock(&b->writer);
+        }
         m->output=NULL;
     }
 }
@@ -54,7 +73,7 @@ int main(int argc,char**argv){
     int result=3;
     struct Stream *s=calloc(1,sizeof *s);
     struct Member jobs[MAX_JOBS]={0};
-    struct Batch batch={0};
+    struct Batch batch={.writer=PTHREAD_MUTEX_INITIALIZER};
     unsigned n=cfg.first,size=0,offset=0;
     U *blockdata=NULL,*buffers=NULL;
     unsigned lanes=n>=32768?parallelism():1;
@@ -89,10 +108,8 @@ int main(int argc,char**argv){
     if(batch.out){
         for(unsigned i=0;i<lanes;i++)submit(&jobs[i].worker,compress_batch,&jobs[i]);
         for(unsigned i=0;i<lanes;i++)finish(&jobs[i].worker);
-        for(unsigned i=0;i<batch.count;i++){
-            size_t len=batch.lengths[i];
-            if(!len||fwrite(batch.out+i*batch.cap,1,len,stdout)!=len)goto done;
-        }
+        drain_ready(&batch);
+        if(batch.failed||batch.published!=batch.count)goto done;
         if(!fflush(stdout)&&!ferror(stdout))result=0;
         goto done;
     }
@@ -133,6 +150,7 @@ done:
         if(s->in.state)inflateEnd(&s->in);
         if(s->file)fclose(s->file);
     }
+    pthread_mutex_destroy(&batch.writer);
     free(s);free(buffers);free(blockdata);free(batch.out);
     if(result)fprintf(stderr,"invalid gzip stream, plane or output\n");
     return result;

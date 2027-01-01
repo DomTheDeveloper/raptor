@@ -1,4 +1,6 @@
+#define _GNU_SOURCE
 #include "contract.h"
+#include "parallel.h"
 #include "sqlite3.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +13,28 @@ static int compare(const void *a,const void *b){
     if(x->sum==y->sum)return (x->id>y->id)-(x->id<y->id);
     return (x->sum>y->sum)==(int)cfg.reverse?-1:1;
 }
+static int scan(sqlite3 *db,sqlite3_stmt *q,struct Group *groups){
+    int rc;
+    struct Window window={.budget=getenv("RAPTOR_SMALL")?0:SCAN_LIMIT};
+    while((rc=sqlite3_step(q))==SQLITE_ROW){
+        if(sqlite3_column_type(q,0)!=SQLITE_INTEGER||
+           sqlite3_column_type(q,1)!=SQLITE_BLOB||sqlite3_column_type(q,2)!=SQLITE_BLOB)return 0;
+        sqlite3_int64 key=sqlite3_column_int64(q,0);
+        int n=sqlite3_column_bytes(q,1);
+        if(key<0||key>=cfg.first||n<=0||n>262144||n!=sqlite3_column_bytes(q,2))return 0;
+        U *a=(U*)sqlite3_column_blob(q,1),*b=(U*)sqlite3_column_blob(q,2);
+        if(!a||!b)return 0;
+        // Fold has no writable arguments. Do not retain borrowed row pointers.
+        long delta=raptor_fold(a,b,n);
+        struct Group *g=&groups[key];
+        if(delta<0||g->rows==INT64_MAX||g->sum>INT64_MAX-delta)return 0;
+        g->sum+=delta;g->rows++;g->id=(unsigned)key;
+        trim_scan(db,&window,2u*(unsigned)n);
+    }
+    if(rc!=SQLITE_DONE)return 0;
+    return 1;
+}
+#include "partition.h"
 int main(int argc,char**argv){
     if(argc!=2)return 2;
     sqlite3 *db=NULL;sqlite3_stmt *q=NULL;
@@ -21,24 +45,7 @@ int main(int argc,char**argv){
     // Bound file-backed pages and leave SQLite in charge of locking and WAL.
     if(!getenv("RAPTOR_SMALL")&&sqlite3_exec(db,"PRAGMA mmap_size=134217728",NULL,NULL,NULL)!=SQLITE_OK)goto done;
     if(sqlite3_prepare_v2(db,cfg.query,-1,&q,NULL)!=SQLITE_OK)goto done;
-    int rc;
-    struct Window window={.budget=getenv("RAPTOR_SMALL")?0:SCAN_LIMIT};
-    while((rc=sqlite3_step(q))==SQLITE_ROW){
-        if(sqlite3_column_type(q,0)!=SQLITE_INTEGER||
-           sqlite3_column_type(q,1)!=SQLITE_BLOB||sqlite3_column_type(q,2)!=SQLITE_BLOB)goto done;
-        sqlite3_int64 key=sqlite3_column_int64(q,0);
-        int n=sqlite3_column_bytes(q,1);
-        if(key<0||key>=cfg.first||n<=0||n>262144||n!=sqlite3_column_bytes(q,2))goto done;
-        U *a=(U*)sqlite3_column_blob(q,1),*b=(U*)sqlite3_column_blob(q,2);
-        if(!a||!b)goto done;
-        // Fold has no writable arguments. Do not retain borrowed row pointers.
-        long delta=raptor_fold(a,b,n);
-        struct Group *g=&groups[key];
-        if(delta<0||g->rows==INT64_MAX||g->sum>INT64_MAX-delta)goto done;
-        g->sum+=delta;g->rows++;g->id=(unsigned)key;
-        trim_scan(db,&window,2u*(unsigned)n);
-    }
-    if(rc!=SQLITE_DONE)goto done;
+    if(!partition(db,groups)&&!scan(db,q,groups))goto done;
     unsigned used=0;
     for(unsigned i=0;i<cfg.first;i++)if(groups[i].rows)groups[used++]=groups[i];
     qsort(groups,used,sizeof(*groups),compare);

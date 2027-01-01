@@ -2,9 +2,11 @@
 #include <stdint.h>
 // Only compiler-checked constants cross the interface. The ELF symbol is
 // read-only. SQL is generated solely from restricted identifiers.
+enum { RP_PARTITION=1, RP_REUSE=2, RP_BATCH=4 };
 struct Schedule {
     uint32_t first, second, tile, reverse;
-    char query[320];
+    char query[316];
+    uint32_t policy;
 };
 #ifdef __cplusplus
 static_assert(sizeof(Schedule)==336);

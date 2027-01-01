@@ -1,0 +1,672 @@
+diff --git a/raptor/verified/Makefile b/raptor/verified/Makefile
+index 3217683..bb7aac2 100644
+--- a/raptor/verified/Makefile
++++ b/raptor/verified/Makefile
+@@ -31,7 +31,7 @@ io/fastgz.o: IO_OPT = -Os
+ IO_OPT = -O3
+ io/%.o: io/%.c io/contract.h io/avprefix.h
+ 	$(CC) -pthread -std=gnu11 $(IO_OPT) -march=native -fPIC -fwrapv -Wall -Wextra -ffunction-sections -fdata-sections -I../../upstream -c $< -o $@
+-io/sqlite3.o: ../../upstream/sqlite3.c Makefile
++io/sqlite3.o: io/sqlite_unix.c ../../upstream/sqlite3.c Makefile
+ 	$(CC) -Os -ffunction-sections -fdata-sections -march=native -DSQLITE_THREADSAFE=1 -DSQLITE_DIRECT_OVERFLOW_READ=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_OMIT_LOAD_EXTENSION -fPIC -c $< -o $@
+ 
+ io/members.o io/gz.o: io/gzinput.h
+@@ -47,8 +47,8 @@ io/%.rti: io/%.o io/slots.S io/prepare.py Makefile
+ 	python3 io/prepare.py $@ $(CC) $(LIBS)
+ io/av.o: io/png.h io/inflate.h
+ io/fastgz.o: io/segments.h io/inflate.h io/block.h io/gz.c io/gzinput.h
+-io/sql.o: io/scan.h
+-io/gz.o io/members.o io/av.o io/fastgz.o: io/parallel.h
++io/sql.o: io/scan.h io/partition.h
++io/sql.o io/gz.o io/members.o io/av.o io/fastgz.o: io/parallel.h
+ io/fastgz.o io/gz.o: io/encode.h
+ io/members.o: io/block.h io/inflate.h
+ io/av.o io/fastgz.o io/members.o: io/scratch.h
+diff --git a/raptor/verified/image.h b/raptor/verified/image.h
+index 373099e..1217f29 100644
+--- a/raptor/verified/image.h
++++ b/raptor/verified/image.h
+@@ -9,7 +9,7 @@ static bool emitImage(const string& root,const Pipeline& flow,const Plan& plan,c
+     need(fd>=0,"cannot read runtime image");
+     string image=readFd(fd,16u<<20);close(fd);
+     constexpr size_t head=24;
+-    need(image.size()>=head+sizeof(Elf64_Ehdr)+32&&image.compare(0,8,"RIMAGE02")==0&&
++    need(image.size()>=head+sizeof(Elf64_Ehdr)+32&&image.compare(0,8,"RIMAGE03")==0&&
+          image.substr(8,8)==string(flow.adapter).append(8-flow.adapter.size(),'\0'),"wrong runtime image");
+     size_t end=image.size()-32;
+     unsigned char hash[32];
+@@ -22,9 +22,9 @@ static bool emitImage(const string& root,const Pipeline& flow,const Plan& plan,c
+         need(at+size<=end&&image.compare(at,size,string(size,char(fill)))==0,"bad image layout");
+         return at;
+     };
+-    size_t body=region(16,320,0xcc),config=region(20,sizeof(Schedule),0xa7);
++    size_t body=region(16,448,0xcc),config=region(20,sizeof(Schedule),0xa7);
+     string code=X86{}.run(plan);
+-    need(code.size()<=320,"oversized kernel");
++    need(code.size()<=448,"oversized kernel");
+     memcpy(image.data()+body,code.data(),code.size());
+     memcpy(image.data()+config,&flow.schedule,sizeof(Schedule));
+     string temp=target+".XXXXXX";
+diff --git a/raptor/verified/io/contract.h b/raptor/verified/io/contract.h
+index 86570c8..2e98bbc 100644
+--- a/raptor/verified/io/contract.h
++++ b/raptor/verified/io/contract.h
+@@ -2,9 +2,11 @@
+ #include <stdint.h>
+ // Only compiler-checked constants cross the interface. The ELF symbol is
+ // read-only. SQL is generated solely from restricted identifiers.
++enum { RP_PARTITION=1, RP_REUSE=2, RP_BATCH=4 };
+ struct Schedule {
+     uint32_t first, second, tile, reverse;
+-    char query[320];
++    char query[316];
++    uint32_t policy;
+ };
+ #ifdef __cplusplus
+ static_assert(sizeof(Schedule)==336);
+diff --git a/raptor/verified/io/members.c b/raptor/verified/io/members.c
+index e674973..c0151df 100644
+--- a/raptor/verified/io/members.c
++++ b/raptor/verified/io/members.c
+@@ -15,7 +15,11 @@ struct Batch {
+     atomic_uint next;
+     unsigned count;
+     U *data,*out;
+-    size_t cap,lengths[256];
++    size_t cap;
++    atomic_size_t lengths[256];
++    pthread_mutex_t writer;
++    unsigned published;
++    int failed;
+ };
+ 
+ struct Member {
+@@ -32,6 +36,15 @@ static void compress_pair(void *arg){
+     if(raptor_inplace(m->input+cfg.reverse*n,m->input+(1-cfg.reverse)*n,n))return;
+     m->len=libdeflate_gzip_compress(m->compressor,m->input,2*n,m->output,m->cap);
+ }
++static void drain_ready(struct Batch *b){
++    while(!b->failed&&b->published<b->count){
++        unsigned i=b->published;
++        size_t len=atomic_load_explicit(&b->lengths[i],memory_order_acquire);
++        if(!len)break;
++        if(fwrite(b->out+i*b->cap,1,len,stdout)!=len)b->failed=1;
++        else b->published++;
++    }
++}
+ static void compress_batch(void *arg){
+     struct Member *m=arg;
+     struct Batch *b=m->batch;
+@@ -41,7 +54,13 @@ static void compress_batch(void *arg){
+         m->input=b->data+id*2*cfg.first;
+         m->output=b->out+id*b->cap;
+         compress_pair(m);
+-        b->lengths[id]=m->len;
++        atomic_store_explicit(&b->lengths[id],m->len,memory_order_release);
++        // A ready prefix can drain while other threads encode. Never
++        // wait for the writer on a worker. A final drain follows the joins.
++        if((cfg.policy&RP_BATCH)&&!pthread_mutex_trylock(&b->writer)){
++            drain_ready(b);
++            pthread_mutex_unlock(&b->writer);
++        }
+         m->output=NULL;
+     }
+ }
+@@ -54,7 +73,7 @@ int main(int argc,char**argv){
+     int result=3;
+     struct Stream *s=calloc(1,sizeof *s);
+     struct Member jobs[MAX_JOBS]={0};
+-    struct Batch batch={0};
++    struct Batch batch={.writer=PTHREAD_MUTEX_INITIALIZER};
+     unsigned n=cfg.first,size=0,offset=0;
+     U *blockdata=NULL,*buffers=NULL;
+     unsigned lanes=n>=32768?parallelism():1;
+@@ -89,10 +108,8 @@ int main(int argc,char**argv){
+     if(batch.out){
+         for(unsigned i=0;i<lanes;i++)submit(&jobs[i].worker,compress_batch,&jobs[i]);
+         for(unsigned i=0;i<lanes;i++)finish(&jobs[i].worker);
+-        for(unsigned i=0;i<batch.count;i++){
+-            size_t len=batch.lengths[i];
+-            if(!len||fwrite(batch.out+i*batch.cap,1,len,stdout)!=len)goto done;
+-        }
++        drain_ready(&batch);
++        if(batch.failed||batch.published!=batch.count)goto done;
+         if(!fflush(stdout)&&!ferror(stdout))result=0;
+         goto done;
+     }
+@@ -133,6 +150,7 @@ done:
+         if(s->in.state)inflateEnd(&s->in);
+         if(s->file)fclose(s->file);
+     }
++    pthread_mutex_destroy(&batch.writer);
+     free(s);free(buffers);free(blockdata);free(batch.out);
+     if(result)fprintf(stderr,"invalid gzip stream, plane or output\n");
+     return result;
+diff --git a/raptor/verified/io/partition.h b/raptor/verified/io/partition.h
+new file mode 100644
+index 0000000..bc77ec3
+--- /dev/null
++++ b/raptor/verified/io/partition.h
+@@ -0,0 +1,97 @@
++#pragma once
++extern const void *raptor_read_inode(sqlite3 *db);
++struct Part {
++    struct Worker worker;
++    sqlite3 *db;
++    const void *inode;
++    const char *path;
++    sqlite3_int64 lo,hi;
++    struct Group *groups;
++    int ok;
++};
++static void read_part(void *arg){
++    struct Part *p=arg;
++    sqlite3_stmt *q=NULL;
++    char sql[416];
++    snprintf(sql,sizeof sql,"%s WHERE _rowid_ BETWEEN ?1 AND ?2",cfg.query);
++    sqlite3 *db=p->db;
++    if(!db){
++        if(sqlite3_open_v2(p->path,&db,SQLITE_OPEN_READONLY|SQLITE_OPEN_NOMUTEX,NULL)||
++           sqlite3_exec(db,"PRAGMA trusted_schema=OFF;PRAGMA cache_size=-256;"
++              "PRAGMA mmap_size=134217728;BEGIN;SELECT 1 FROM sqlite_schema LIMIT 1",
++              NULL,NULL,NULL)||raptor_read_inode(db)!=p->inode)goto done;
++    }
++    if(!sqlite3_prepare_v2(db,sql,-1,&q,NULL)&&
++       !sqlite3_bind_int64(q,1,p->lo)&&!sqlite3_bind_int64(q,2,p->hi))
++        p->ok=scan(db,q,p->groups);
++done:
++    sqlite3_finalize(q);
++    if(!p->db)sqlite3_close(db);
++}
++// A read transaction on a rollback-journal database keeps the shared
++// lock through all joins. Require the same open Unix inode for each reader.
++// WAL snapshots, views, virtual tables and shadowed rowids stay serial.
++static int partition(sqlite3 *db,struct Group *groups){
++    if(!(cfg.policy&RP_PARTITION)||getenv("RAPTOR_SMALL"))return 0;
++    unsigned lanes=parallelism();
++    if(lanes<2)return 0;
++    sqlite3_file *f=NULL;
++    sqlite3_int64 bytes=0;
++    if(sqlite3_file_control(db,"main",SQLITE_FCNTL_FILE_POINTER,&f)||!f||
++       !f->pMethods||f->pMethods->xFileSize(f,&bytes)||bytes<(16<<20))return 0;
++    const char *table=strrchr(cfg.query,'[');
++    if(!table||strlen(table)>50||strlen(table)<3)return 0;
++    char name[51],sql[512];
++    memcpy(name,table+1,strlen(table)-2);
++    name[strlen(table)-2]=0;
++    // The table token is a bracket-quoted compiler-checked identifier.
++    snprintf(sql,sizeof sql,
++        "SELECT (SELECT _rowid_ FROM %s ORDER BY _rowid_ LIMIT 1),"
++        "(SELECT _rowid_ FROM %s ORDER BY _rowid_ DESC LIMIT 1) "
++        "FROM pragma_table_list WHERE schema='main' AND name=?1 COLLATE NOCASE "
++        "AND type='table' AND wr=0 AND NOT EXISTS "
++        "(SELECT 1 FROM pragma_table_xinfo(?1) WHERE name='_rowid_' COLLATE NOCASE)",table,table);
++    sqlite3_stmt *q=NULL;
++    if(sqlite3_exec(db,"BEGIN;SELECT 1 FROM sqlite_schema LIMIT 1",NULL,NULL,NULL))return 0;
++    const void *inode=raptor_read_inode(db);
++    const char *path=sqlite3_db_filename(db,"main");
++    if(!inode||!path||sqlite3_prepare_v2(db,"PRAGMA main.journal_mode",-1,&q,NULL)||
++       sqlite3_step(q)!=SQLITE_ROW||!sqlite3_column_text(q,0)||
++       strcmp((const char*)sqlite3_column_text(q,0),"delete"))goto skip;
++    sqlite3_finalize(q);q=NULL;
++    if(sqlite3_prepare_v2(db,sql,-1,&q,NULL)||sqlite3_bind_text(q,1,name,-1,SQLITE_STATIC)||
++       sqlite3_step(q)!=SQLITE_ROW||sqlite3_column_type(q,0)!=SQLITE_INTEGER||
++       sqlite3_column_type(q,1)!=SQLITE_INTEGER)goto skip;
++    sqlite3_int64 lo=sqlite3_column_int64(q,0),hi=sqlite3_column_int64(q,1);
++    sqlite3_finalize(q);q=NULL;
++    __int128 count=(__int128)hi-lo+1;
++    if(count<256)return 0;
++    struct Part parts[MAX_JOBS]={0};
++    struct Group *tmp=calloc((size_t)lanes*cfg.first,sizeof(*tmp));
++    if(!tmp)return 0;
++    for(unsigned i=0;i<lanes;i++){
++        struct Part *p=parts+i;
++        p->lo=lo+count*i/lanes;p->hi=lo+count*(i+1)/lanes-1;
++        p->groups=tmp+i*cfg.first;p->inode=inode;p->path=path;
++        if(i+1==lanes)p->db=db;
++        else launch(&p->worker);
++        submit(&p->worker,read_part,p);
++    }
++    int ok=1;
++    for(unsigned i=0;i<lanes;i++){
++        struct Part *p=parts+i;
++        shutdown_worker(&p->worker);
++        if(!p->ok)ok=0;
++        for(unsigned k=0;i&&ok&&k<cfg.first;k++){
++            struct Group *g=tmp+k,*v=p->groups+k;
++            if(g->rows>INT64_MAX-v->rows||g->sum>INT64_MAX-v->sum){ok=0;break;}
++            g->id=k;g->rows+=v->rows;g->sum+=v->sum;
++        }
++    }
++    if(ok)memcpy(groups,tmp,cfg.first*sizeof(*groups));
++    free(tmp);
++    return ok;
++skip:
++    sqlite3_finalize(q);
++    return 0;
++}
+diff --git a/raptor/verified/io/png.h b/raptor/verified/io/png.h
+index da36138..475e60c 100644
+--- a/raptor/verified/io/png.h
++++ b/raptor/verified/io/png.h
+@@ -86,21 +86,55 @@ struct DecodeJob {
+     Packet *input[2];
+     U (*hashes)[32];
+     int failed;
++    U *saved;
++    size_t capacity;
++    int sizes[2];
++    U digest[2][32];
+ };
++// The checked graph and the digest depend only on the ordered pair.
++// Compare all bytes before gray_packet compacts either writable packet.
++// Keep at most one successful pair per worker within this invocation.
++static int replay(struct DecodeJob *j,const struct PacketInfo v[2]){
++    if(!(cfg.policy&RP_REUSE))return 0;
++    for(int i=0;i<2;i++)
++        if(v[i].flags!=1||!v[i].data||v[i].size<45||v[i].size>(512<<10))return 0;
++    size_t size=(size_t)v[0].size+v[1].size;
++    if(j->sizes[0]==v[0].size&&j->sizes[1]==v[1].size&&
++       !memcmp(j->saved,v[0].data,v[0].size)&&
++       !memcmp(j->saved+v[0].size,v[1].data,v[1].size)){
++        memcpy(j->hashes,j->digest,sizeof j->digest);
++        return 1;
++    }
++    if(size>j->capacity){
++        U *p=realloc(j->saved,size);
++        if(!p)return 0;
++        j->saved=p;j->capacity=size;
++    }
++    j->sizes[0]=0;
++    memcpy(j->saved,v[0].data,v[0].size);
++    memcpy(j->saved+v[0].size,v[1].data,v[1].size);
++    return -1; // candidate, commit only after both decodes and the sink
++}
+ static void decode_pair(void *arg){
+     struct DecodeJob *j=arg;
+     struct FrameInfo v[2]={0};
++    struct PacketInfo info[2];
++    for(int i=0;i<2;i++)memcpy(&info[i],j->input[i],sizeof info[i]);
++    int reuse=replay(j,info);
++    if(reuse>0){j->failed=0;return;}
+     j->failed=1;
+     for(int i=0;i<2;i++){
+-        struct PacketInfo info;
+-        memcpy(&info,j->input[i],sizeof info);
+-        if(!gray_packet(&j->scratch,info,i))return;
++        if(!gray_packet(&j->scratch,info[i],i))return;
+         v[i].data[0]=j->scratch.rows[i]+1;
+         v[i].linesize[0]=cfg.first+1;
+     }
+     // Each pair writes its own two result slots. Only the main thread
+     // publishes them, in presentation order, after all jobs succeed.
+     j->failed=pair(v,j->hashes)!=0;
++    if(!j->failed&&reuse<0){
++        for(int i=0;i<2;i++)j->sizes[i]=info[i].size;
++        memcpy(j->digest,j->hashes,sizeof j->digest);
++    }
+ }
+ static unsigned fast_frames(Format *fmt,int idx,Packet *packet,U hashes[][32]){
+     const size_t raw=(size_t)(cfg.first+1)*cfg.second;
+@@ -148,6 +182,7 @@ cleanup:
+             av_packet_free(&j->input[k]);
+             free(j->scratch.rows[k]);
+         }
++        free(j->saved);
+         if(j->scratch.dec)libdeflate_free_decompressor(j->scratch.dec);
+     }
+     return answer;
+diff --git a/raptor/verified/io/prepare.py b/raptor/verified/io/prepare.py
+index 14163d3..dc214b6 100644
+--- a/raptor/verified/io/prepare.py
++++ b/raptor/verified/io/prepare.py
+@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory(dir=out.parent) as d:
+             if kind == 1 and mode == flags and base <= at and at+len(signature) <= base+size:
+                 return at
+         raise RuntimeError('unexpected section permissions')
+-    header = struct.pack('<8s8sII',b'RIMAGE02',name.encode(),slot(b'\xcc'*320,5),slot(b'\xa7'*336,4))
++    header = struct.pack('<8s8sII',b'RIMAGE03',name.encode(),slot(b'\xcc'*448,5),slot(b'\xa7'*336,4))
+     tmp = p(d) / 'runtime'
+     tmp.write_bytes(header+data+hashlib.sha256(header+data).digest())
+     os.replace(tmp,out)
+diff --git a/raptor/verified/io/segments.h b/raptor/verified/io/segments.h
+index 4b676ae..040e398 100644
+--- a/raptor/verified/io/segments.h
++++ b/raptor/verified/io/segments.h
+@@ -1,12 +1,14 @@
+ #pragma once
+ #include "parallel.h"
++#include <stdatomic.h>
++enum { MAX_SEGMENTS=32 };
+ 
+ // Each raw deflate segment starts with an empty dictionary. For all
+ // but the final segment insert a byte-aligned empty stored block.
+ // The last segment alone terminates the stream. One gzip header and trailer
+ // cover the complete sequence, regardless of the worker count.
+ struct Segment {
+-    struct Worker worker;
++    struct libdeflate_compressor *compressor;
+     U *data,*out;
+     unsigned n,used;
+     uint32_t crc;
+@@ -18,13 +20,13 @@ static void deflate_segment(void *arg){
+     for(unsigned k=0;k<j->n;k+=2*plane)
+         if(raptor_inplace(j->data+k,j->data+k+plane,plane))return;
+     j->crc=libdeflate_crc32(0,j->data,j->n);
+-    struct libdeflate_compressor *c=libdeflate_alloc_compressor(cfg.second);
++    struct libdeflate_compressor *c=j->compressor;
+     if(!c)return;
+     size_t cap=libdeflate_deflate_compress_bound(c,j->n);
+     size_t len=0;
+     if(cap&&cap<=(20u<<20)&&(j->out=malloc(cap+6)))
+         len=libdeflate_deflate_compress(c,j->data,j->n,j->out,cap);
+-    libdeflate_free_compressor(c);
++
+     if(!len)return;
+     if(j->last){j->used=len;return;}
+ 
+@@ -57,30 +59,60 @@ static void deflate_segment(void *arg){
+     }
+     inflateEnd(&z);
+ }
++// The consumer only requires a single valid gzip stream. Split at
++// whole pairs so the disjoint jobs need no halo or dictionary exchange.
++// One compressor per lane. A failed job leaves its used length at zero.
++struct Queue {
++    atomic_uint next;
++    unsigned count;
++    struct Segment jobs[MAX_SEGMENTS];
++};
++static void compress_segments(void *arg){
++    struct Queue *q=arg;
++    struct libdeflate_compressor *c=libdeflate_alloc_compressor(cfg.second);
++    if(!c)return;
++    for(;;){
++        unsigned i=atomic_fetch_add_explicit(&q->next,1,memory_order_relaxed);
++        if(i>=q->count)break;
++        q->jobs[i].compressor=c;
++        deflate_segment(q->jobs+i);
++    }
++    libdeflate_free_compressor(c);
++}
+ // Return zero on a speculative failure. The caller then restarts from
+ // the original input descriptor. No transformed data is ever reused.
+ static int split_stream(U *data,unsigned n,unsigned lanes){
+-    struct Segment jobs[MAX_JOBS]={0};
++    struct Queue q={0};
++    struct Worker workers[MAX_JOBS]={0};
++    struct Segment *jobs=q.jobs;
+     unsigned step=2*cfg.first,count=n/step;
+     if(lanes>count)lanes=count;
++    unsigned parts=lanes;
++    if((cfg.policy&RP_BATCH)&&n>=(4u<<20)){
++        parts=(n+(1024u<<10)-1)/(1024u<<10);
++        if(parts>count)parts=count;
++        if(parts>MAX_SEGMENTS)parts=MAX_SEGMENTS;
++    }
++    q.count=parts;
+     unsigned start=0;
+-    for(unsigned i=0;i<lanes;i++){
++    for(unsigned i=0;i<parts;i++){
+         struct Segment *j=jobs+i;
+-        // The final worker skips the decode pass and can take a larger slice.
+-        unsigned limit=lanes*2+1;
+-        unsigned pairs=i+1==lanes?count:(unsigned)(((uint64_t)count*2*(i+1)+limit/2)/limit);
++        unsigned limit=parts*2+1;
++        unsigned pairs=i+1==parts?count:(unsigned)(((uint64_t)count*2*(i+1)+limit/2)/limit);
+         unsigned end=pairs*step;
+-        j->data=data+start;j->n=end-start;j->last=i+1==lanes;
+-        if(!j->last)launch(&j->worker);
+-        submit(&j->worker,deflate_segment,j);
++        j->data=data+start;j->n=end-start;j->last=i+1==parts;
+         start=end;
+     }
++    for(unsigned i=0;i<lanes;i++){
++        if(i+1<lanes)launch(workers+i);
++        submit(workers+i,compress_segments,&q);
++    }
++    for(unsigned i=0;i<lanes;i++)shutdown_worker(workers+i);
+     int result=0;
+     uint32_t trailer[2]={0,n};
+     unsigned valid=1;
+-    for(unsigned i=0;i<lanes;i++){
++    for(unsigned i=0;i<parts;i++){
+         struct Segment *j=jobs+i;
+-        shutdown_worker(&j->worker);
+         if(!j->used)valid=0;
+         trailer[0]=crc32_combine(trailer[0],j->crc,j->n);
+     }
+@@ -89,7 +121,7 @@ static int split_stream(U *data,unsigned n,unsigned lanes){
+         U header[]={31,139,8,0,0,0,0,0,cfg.second==1?4:cfg.second==9?2:0,3};
+         result=-1;
+         if(fwrite(header,1,sizeof header,stdout)!=sizeof header)goto done;
+-        for(unsigned i=0;i<lanes;i++){
++        for(unsigned i=0;i<parts;i++){
+             struct Segment *j=jobs+i;
+             if(fwrite(j->out,1,j->used,stdout)!=j->used)goto done;
+         }
+@@ -97,6 +129,6 @@ static int split_stream(U *data,unsigned n,unsigned lanes){
+            !fflush(stdout)&&!ferror(stdout))result=1;
+     }
+ done:
+-    for(unsigned i=0;i<lanes;i++)free(jobs[i].out);
++    for(unsigned i=0;i<parts;i++)free(jobs[i].out);
+     return result;
+ }
+diff --git a/raptor/verified/io/slots.S b/raptor/verified/io/slots.S
+index a3239df..fde03d5 100644
+--- a/raptor/verified/io/slots.S
++++ b/raptor/verified/io/slots.S
+@@ -4,7 +4,7 @@
+ .globl BODY
+ .type BODY,@function
+ BODY:
+-.fill 320,1,0xcc
++.fill 448,1,0xcc
+ .size BODY,.-BODY
+ .section .rodata
+ .p2align 3
+diff --git a/raptor/verified/io/sql.c b/raptor/verified/io/sql.c
+index 9fcadd0..bcb9086 100644
+--- a/raptor/verified/io/sql.c
++++ b/raptor/verified/io/sql.c
+@@ -1,4 +1,6 @@
++#define _GNU_SOURCE
+ #include "contract.h"
++#include "parallel.h"
+ #include "sqlite3.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -11,34 +13,39 @@ static int compare(const void *a,const void *b){
+     if(x->sum==y->sum)return (x->id>y->id)-(x->id<y->id);
+     return (x->sum>y->sum)==(int)cfg.reverse?-1:1;
+ }
+-int main(int argc,char**argv){
+-    if(argc!=2)return 2;
+-    sqlite3 *db=NULL;sqlite3_stmt *q=NULL;
+-    struct Group *groups=calloc(cfg.first,sizeof(*groups));
+-    int answer=3;
+-    if(!groups||sqlite3_open_v2(argv[1],&db,SQLITE_OPEN_READONLY|SQLITE_OPEN_NOMUTEX,NULL)!=SQLITE_OK)goto done;
+-    if(sqlite3_exec(db,"PRAGMA cache_size=-256;PRAGMA trusted_schema=OFF",NULL,NULL,NULL)!=SQLITE_OK)goto done;
+-    // Bound file-backed pages and leave SQLite in charge of locking and WAL.
+-    if(!getenv("RAPTOR_SMALL")&&sqlite3_exec(db,"PRAGMA mmap_size=134217728",NULL,NULL,NULL)!=SQLITE_OK)goto done;
+-    if(sqlite3_prepare_v2(db,cfg.query,-1,&q,NULL)!=SQLITE_OK)goto done;
++static int scan(sqlite3 *db,sqlite3_stmt *q,struct Group *groups){
+     int rc;
+     struct Window window={.budget=getenv("RAPTOR_SMALL")?0:SCAN_LIMIT};
+     while((rc=sqlite3_step(q))==SQLITE_ROW){
+         if(sqlite3_column_type(q,0)!=SQLITE_INTEGER||
+-           sqlite3_column_type(q,1)!=SQLITE_BLOB||sqlite3_column_type(q,2)!=SQLITE_BLOB)goto done;
++           sqlite3_column_type(q,1)!=SQLITE_BLOB||sqlite3_column_type(q,2)!=SQLITE_BLOB)return 0;
+         sqlite3_int64 key=sqlite3_column_int64(q,0);
+         int n=sqlite3_column_bytes(q,1);
+-        if(key<0||key>=cfg.first||n<=0||n>262144||n!=sqlite3_column_bytes(q,2))goto done;
++        if(key<0||key>=cfg.first||n<=0||n>262144||n!=sqlite3_column_bytes(q,2))return 0;
+         U *a=(U*)sqlite3_column_blob(q,1),*b=(U*)sqlite3_column_blob(q,2);
+-        if(!a||!b)goto done;
++        if(!a||!b)return 0;
+         // Fold has no writable arguments. Do not retain borrowed row pointers.
+         long delta=raptor_fold(a,b,n);
+         struct Group *g=&groups[key];
+-        if(delta<0||g->rows==INT64_MAX||g->sum>INT64_MAX-delta)goto done;
++        if(delta<0||g->rows==INT64_MAX||g->sum>INT64_MAX-delta)return 0;
+         g->sum+=delta;g->rows++;g->id=(unsigned)key;
+         trim_scan(db,&window,2u*(unsigned)n);
+     }
+-    if(rc!=SQLITE_DONE)goto done;
++    if(rc!=SQLITE_DONE)return 0;
++    return 1;
++}
++#include "partition.h"
++int main(int argc,char**argv){
++    if(argc!=2)return 2;
++    sqlite3 *db=NULL;sqlite3_stmt *q=NULL;
++    struct Group *groups=calloc(cfg.first,sizeof(*groups));
++    int answer=3;
++    if(!groups||sqlite3_open_v2(argv[1],&db,SQLITE_OPEN_READONLY|SQLITE_OPEN_NOMUTEX,NULL)!=SQLITE_OK)goto done;
++    if(sqlite3_exec(db,"PRAGMA cache_size=-256;PRAGMA trusted_schema=OFF",NULL,NULL,NULL)!=SQLITE_OK)goto done;
++    // Bound file-backed pages and leave SQLite in charge of locking and WAL.
++    if(!getenv("RAPTOR_SMALL")&&sqlite3_exec(db,"PRAGMA mmap_size=134217728",NULL,NULL,NULL)!=SQLITE_OK)goto done;
++    if(sqlite3_prepare_v2(db,cfg.query,-1,&q,NULL)!=SQLITE_OK)goto done;
++    if(!partition(db,groups)&&!scan(db,q,groups))goto done;
+     unsigned used=0;
+     for(unsigned i=0;i<cfg.first;i++)if(groups[i].rows)groups[used++]=groups[i];
+     qsort(groups,used,sizeof(*groups),compare);
+diff --git a/raptor/verified/io/sqlite_unix.c b/raptor/verified/io/sqlite_unix.c
+new file mode 100644
+index 0000000..c2d8c9f
+--- /dev/null
++++ b/raptor/verified/io/sqlite_unix.c
+@@ -0,0 +1,11 @@
++// Compile with the pinned amalgamation so the native Unix handle is
++// inspected using its actual type. No offsets or path comparisons.
++#include "../../../upstream/sqlite3.c"
++const void *raptor_read_inode(sqlite3 *db){
++    sqlite3_file *f=NULL;
++    if(sqlite3_txn_state(db,"main")!=SQLITE_TXN_READ||
++       sqlite3_file_control(db,"main",SQLITE_FCNTL_FILE_POINTER,&f)!=SQLITE_OK||
++       !f||f->pMethods!=&posixIoMethods)return NULL;
++    unixFile *u=(unixFile*)f;
++    return u->eFileLock==SHARED_LOCK ? u->pInode : NULL;
++}
+diff --git a/raptor/verified/kernel.cpp b/raptor/verified/kernel.cpp
+index 7f8a192..235ff67 100644
+--- a/raptor/verified/kernel.cpp
++++ b/raptor/verified/kernel.cpp
+@@ -28,6 +28,7 @@ using namespace textpass;
+ struct Plan {
+     enum Mode { Map, InPlace, Fold } mode=Map;
+     int loops=1,spans=0;
++    bool wideFold=false;
+     unsigned vectorStep=0;  // Private pipeline entry only.
+     // The two programs are interned in one SSA graph. Only commutative
+     // operations may swap arguments. Slots 0 and 1 hold the input bytes.
+@@ -193,9 +194,21 @@ int main(int argc,char**argv){
+             // proves the SIMD block size even for the final call.
+             if(plan.mode==Plan::InPlace){
+                 unsigned lengths=flow.schedule.first|flow.schedule.tile;
+-                if(!(lengths%128))plan.vectorStep=128;
++                if(!(lengths%256))plan.vectorStep=256;
++                else if(!(lengths%128))plan.vectorStep=128;
+                 else if(!(lengths%64))plan.vectorStep=64;
+             }
++            // Only the checked, side-effect-free two-plane graph can be
++            // replayed or partitioned. Keep the public kernel ABI general.
++            if(plan.mode==Plan::Fold){
++                plan.wideFold=true;
++                if(flow.schedule.first<=4096)flow.schedule.policy=RP_PARTITION;
++            }else if(flow.adapter=="av"){
++                flow.schedule.policy=RP_REUSE;
++            }else if((flow.adapter=="members"||flow.adapter=="fastgz")&&
++                     flow.schedule.first>=65536&&!flow.schedule.reverse){
++                flow.schedule.policy=RP_BATCH;
++            }
+             if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
+             fprintf(stderr,"fused %s %s loops=%d->1 tile=%u scratch=%d->0 step=%u\n",flow.adapter.c_str(),
+                     flow.fn.c_str(),plan.loops,flow.schedule.tile,plan.spans*262144,plan.vectorStep);
+diff --git a/raptor/verified/kernel_elf.h b/raptor/verified/kernel_elf.h
+index 1ec785b..7d232ed 100644
+--- a/raptor/verified/kernel_elf.h
++++ b/raptor/verified/kernel_elf.h
+@@ -9,13 +9,13 @@ struct X86 {
+         int d=(dest<0?int(code.size()):dest)-j;
+         memcpy(code.data()+j-4,&d,4);
+     }
+-    void vectorBody(const Plan& p,bool mask,bool next=false){
++    void vectorBody(const Plan& p,bool mask,int next=0){
+         int load=mask?0xc9:0x48,store=mask?0x49:0x48;
+         // EVEX compressed disp8 is in 64-byte units for these vector moves.
+         int mod=next?0x40:0;
+         for(int j=0;j<2;j++){
+             emit({0x62,0xf1,0x7f,load,0x6f,mod+4+8*j,7-j});
+-            if(next)emit({1});
++            if(next)emit({next});
+         }
+         int reg=2;
+         static const int op[]={0xda,0xde,0xe0,0xdc,0xd8,0xdb,0xeb,0xef,0xfc,0xf8};
+@@ -34,7 +34,7 @@ struct X86 {
+             int base=p.mode==Plan::Map?2:7;
+             for(int j=0;j<2;j++){
+                 emit({0x62,0xf1,0x7f,store,0x7f,mod+4+8*p.result[j],base-j});
+-                if(next)emit({1});
++                if(next)emit({next});
+             }
+         }
+     }
+@@ -65,14 +65,17 @@ struct X86 {
+         if(p.vectorStep){
+             // Retain null, length, alias and divisibility checks. The
+             // unrestricted kernel and irregular tails use the general loop.
+-            need(p.mode==Plan::InPlace&&(p.vectorStep==64||p.vectorStep==128),"bad vector step");
++            need(p.mode==Plan::InPlace&&(p.vectorStep==64||p.vectorStep==128||p.vectorStep==256),"bad vector step");
+             emit({0xf6,0xc2,int(p.vectorStep-1)}); // test dl,step-1
+             fail.push_back(branch(0x85));
+             emit({0x31,0xc0});
+             while(code.size()%32)emit({0x90});
+             int start=code.size();
+             vectorBody(p,false);
+-            if(p.vectorStep==128){
++            if(p.vectorStep==256){
++                for(int k=1;k<4;k++)vectorBody(p,false,k);
++                emit({0x48,0x05,0,1,0,0}); // add rax,256
++            }else if(p.vectorStep==128){
+                 vectorBody(p,false,true);
+                 emit({0x48,0x83,0xe8,0x80}); // sub rax,-128
+             }else emit({0x48,0x83,0xc0,64});
+@@ -83,18 +86,32 @@ struct X86 {
+             emit({0x48,0xc7,0xc0,255,255,255,255,0xc3});
+             return code;
+         }
+-        emit({0x31,0xc0,0x49,0x83,0xf8,0x40});
++        // Two vectors per reduction iteration. The remainder is 0..127.
++        // BZHI saturates to all ones for indices 64..127, so either
++        // one or two zero-masked vectors cover it without crossing n.
++        need(!p.wideFold||p.mode==Plan::Fold,"invalid reduction");
++        emit({0x31,0xc0});
++        if(p.wideFold)emit({0x49,0x81,0xf8,128,0,0,0});
++        else emit({0x49,0x83,0xf8,0x40});
+         int tail=branch(0x82),loop=code.size();
+         if(p.mode!=Plan::Map){
+             while(code.size()%16)emit({0x90});
+             loop=code.size();
+         }
+         vectorBody(p,false);
+-        emit({0x48,0x83,0xc0,64,0x49,0x83,0xe8,64,0x49,0x83,0xf8,64});
++        if(p.wideFold){
++            vectorBody(p,false,1);
++            emit({0x48,0x83,0xe8,128,0x49,0x83,0xc0,128,0x49,0x81,0xf8,128,0,0,0});
++        }else emit({0x48,0x83,0xc0,64,0x49,0x83,0xe8,64,0x49,0x83,0xf8,64});
+         bind(branch(0x83),loop);bind(tail);
+-        emit({0x4d,0x85,0xc0});int done=branch(0x84);
++        emit({0x4d,0x85,0xc0});int done=branch(0x84),partial=code.size();
+         emit({0x49,0xc7,0xc1,255,255,255,255,0xc4,0x42,0xb8,0xf5,0xc9,0xc4,0xc1,0xfb,0x92,0xc9});
+-        vectorBody(p,true);bind(done);
++        vectorBody(p,true);
++        if(p.wideFold){
++            emit({0x48,0x83,0xc0,64,0x49,0x83,0xe8,64});
++            bind(branch(0x87),partial); // unsigned remaining > 64 before subtraction
++        }
++        bind(done);
+         if(p.mode==Plan::Fold){
+             // Horizontal sum of eight 64-bit lanes, returning in rax.
+             emit({0x62,0x53,0xfd,0x48,0x3b,0xc8,1,0xc4,0xc1,0x3d,0xd4,0xc9,

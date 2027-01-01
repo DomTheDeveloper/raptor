@@ -1,6 +1,6 @@
 // Portable adapter test only. Preserve the output order of labs/manual.c.
 #include "../raptor/verified/io/contract.h"
-const struct Schedule raptor_schedule={262144,1,APP==4?262144:65536,APP==3,""};
+const struct Schedule raptor_schedule={262144,1,APP==4?262144:65536,APP==3,"",APP==3?0:RP_BATCH};
 long raptor_inplace(U *a,U *b,long n){
     if(!a||!b||n<=0||n>262144)return -1;
     for(long i=0;i<n;i++){

@@ -19,10 +19,10 @@ def measure():
             offset=struct.unpack_from('<I',image,16)[0]
             if exe.read_bytes()[offset:offset+4] != bytes.fromhex('f30f1efa'):
                 raise RuntimeError('Kernel entry missing')
-            # Extract the same 320-byte code slot as steps.py. The loop has
+            # Extract the same 448-byte code slot as steps.py. The loop has
             # no external relocations. Preserve the original bounds checks.
             asm=d/'loop.S'
-            asm.write_text(f'.text\n.p2align 5\n.globl native_loop\nnative_loop:\n.incbin "{exe}",{offset},320\n.section .note.GNU-stack,"",@progbits\n')
+            asm.write_text(f'.text\n.p2align 5\n.globl native_loop\nnative_loop:\n.incbin "{exe}",{offset},448\n.section .note.GNU-stack,"",@progbits\n')
             flags=build_cmd('gzip' if app=='members' else app,'hand','unused')
             flags=flags[:flags.index('labs/manual.c')]
             flags=[('-DAPP='+str(index)) if s.startswith('-DAPP=') else s for s in flags]

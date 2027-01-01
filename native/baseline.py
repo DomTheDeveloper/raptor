@@ -48,6 +48,7 @@ def restore(source, destination, checksums, patch):
     print(f"Verified {len(manifest)} source files in {destination}")
 
 
-restore("raptor", "checkpoint", "speed/checkpoint.blobs", "speed/checkpoint.patch")
+restore("raptor", "anchor", "speed/anchor.sha256", "speed/anchor.patch")
+restore("anchor", "checkpoint", "speed/checkpoint.blobs", "speed/checkpoint.patch")
 restore("checkpoint", "previous", "speed/parent.sha256", "speed/parent.patch")
 restore("previous", "before", "baseline.sha256", "Raptor_Runtime.patch")

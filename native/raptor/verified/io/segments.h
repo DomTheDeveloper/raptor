@@ -1,12 +1,14 @@
 #pragma once
 #include "parallel.h"
+#include <stdatomic.h>
+enum { MAX_SEGMENTS=32 };
 
 // Each raw deflate segment starts with an empty dictionary. For all
 // but the final segment insert a byte-aligned empty stored block.
 // The last segment alone terminates the stream. One gzip header and trailer
 // cover the complete sequence, regardless of the worker count.
 struct Segment {
-    struct Worker worker;
+    struct libdeflate_compressor *compressor;
     U *data,*out;
     unsigned n,used;
     uint32_t crc;
@@ -18,13 +20,13 @@ static void deflate_segment(void *arg){
     for(unsigned k=0;k<j->n;k+=2*plane)
         if(raptor_inplace(j->data+k,j->data+k+plane,plane))return;
     j->crc=libdeflate_crc32(0,j->data,j->n);
-    struct libdeflate_compressor *c=libdeflate_alloc_compressor(cfg.second);
+    struct libdeflate_compressor *c=j->compressor;
     if(!c)return;
     size_t cap=libdeflate_deflate_compress_bound(c,j->n);
     size_t len=0;
     if(cap&&cap<=(20u<<20)&&(j->out=malloc(cap+6)))
         len=libdeflate_deflate_compress(c,j->data,j->n,j->out,cap);
-    libdeflate_free_compressor(c);
+
     if(!len)return;
     if(j->last){j->used=len;return;}
 
@@ -57,30 +59,60 @@ static void deflate_segment(void *arg){
     }
     inflateEnd(&z);
 }
+// The consumer only requires a single valid gzip stream. Split at
+// whole pairs so the disjoint jobs need no halo or dictionary exchange.
+// One compressor per lane. A failed job leaves its used length at zero.
+struct Queue {
+    atomic_uint next;
+    unsigned count;
+    struct Segment jobs[MAX_SEGMENTS];
+};
+static void compress_segments(void *arg){
+    struct Queue *q=arg;
+    struct libdeflate_compressor *c=libdeflate_alloc_compressor(cfg.second);
+    if(!c)return;
+    for(;;){
+        unsigned i=atomic_fetch_add_explicit(&q->next,1,memory_order_relaxed);
+        if(i>=q->count)break;
+        q->jobs[i].compressor=c;
+        deflate_segment(q->jobs+i);
+    }
+    libdeflate_free_compressor(c);
+}
 // Return zero on a speculative failure. The caller then restarts from
 // the original input descriptor. No transformed data is ever reused.
 static int split_stream(U *data,unsigned n,unsigned lanes){
-    struct Segment jobs[MAX_JOBS]={0};
+    struct Queue q={0};
+    struct Worker workers[MAX_JOBS]={0};
+    struct Segment *jobs=q.jobs;
     unsigned step=2*cfg.first,count=n/step;
     if(lanes>count)lanes=count;
+    unsigned parts=lanes;
+    if((cfg.policy&RP_BATCH)&&n>=(4u<<20)){
+        parts=(n+(1024u<<10)-1)/(1024u<<10);
+        if(parts>count)parts=count;
+        if(parts>MAX_SEGMENTS)parts=MAX_SEGMENTS;
+    }
+    q.count=parts;
     unsigned start=0;
-    for(unsigned i=0;i<lanes;i++){
+    for(unsigned i=0;i<parts;i++){
         struct Segment *j=jobs+i;
-        // The final worker skips the decode pass and can take a larger slice.
-        unsigned limit=lanes*2+1;
-        unsigned pairs=i+1==lanes?count:(unsigned)(((uint64_t)count*2*(i+1)+limit/2)/limit);
+        unsigned limit=parts*2+1;
+        unsigned pairs=i+1==parts?count:(unsigned)(((uint64_t)count*2*(i+1)+limit/2)/limit);
         unsigned end=pairs*step;
-        j->data=data+start;j->n=end-start;j->last=i+1==lanes;
-        if(!j->last)launch(&j->worker);
-        submit(&j->worker,deflate_segment,j);
+        j->data=data+start;j->n=end-start;j->last=i+1==parts;
         start=end;
     }
+    for(unsigned i=0;i<lanes;i++){
+        if(i+1<lanes)launch(workers+i);
+        submit(workers+i,compress_segments,&q);
+    }
+    for(unsigned i=0;i<lanes;i++)shutdown_worker(workers+i);
     int result=0;
     uint32_t trailer[2]={0,n};
     unsigned valid=1;
-    for(unsigned i=0;i<lanes;i++){
+    for(unsigned i=0;i<parts;i++){
         struct Segment *j=jobs+i;
-        shutdown_worker(&j->worker);
         if(!j->used)valid=0;
         trailer[0]=crc32_combine(trailer[0],j->crc,j->n);
     }
@@ -89,7 +121,7 @@ static int split_stream(U *data,unsigned n,unsigned lanes){
         U header[]={31,139,8,0,0,0,0,0,cfg.second==1?4:cfg.second==9?2:0,3};
         result=-1;
         if(fwrite(header,1,sizeof header,stdout)!=sizeof header)goto done;
-        for(unsigned i=0;i<lanes;i++){
+        for(unsigned i=0;i<parts;i++){
             struct Segment *j=jobs+i;
             if(fwrite(j->out,1,j->used,stdout)!=j->used)goto done;
         }
@@ -97,6 +129,6 @@ static int split_stream(U *data,unsigned n,unsigned lanes){
            !fflush(stdout)&&!ferror(stdout))result=1;
     }
 done:
-    for(unsigned i=0;i<lanes;i++)free(jobs[i].out);
+    for(unsigned i=0;i<parts;i++)free(jobs[i].out);
     return result;
 }

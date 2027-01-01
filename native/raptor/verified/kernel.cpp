@@ -28,6 +28,7 @@ using namespace textpass;
 struct Plan {
     enum Mode { Map, InPlace, Fold } mode=Map;
     int loops=1,spans=0;
+    bool wideFold=false;
     unsigned vectorStep=0;  // Private pipeline entry only.
     // The two programs are interned in one SSA graph. Only commutative
     // operations may swap arguments. Slots 0 and 1 hold the input bytes.
@@ -193,8 +194,20 @@ int main(int argc,char**argv){
             // proves the SIMD block size even for the final call.
             if(plan.mode==Plan::InPlace){
                 unsigned lengths=flow.schedule.first|flow.schedule.tile;
-                if(!(lengths%128))plan.vectorStep=128;
+                if(!(lengths%256))plan.vectorStep=256;
+                else if(!(lengths%128))plan.vectorStep=128;
                 else if(!(lengths%64))plan.vectorStep=64;
+            }
+            // Only the checked, side-effect-free two-plane graph can be
+            // replayed or partitioned. Keep the public kernel ABI general.
+            if(plan.mode==Plan::Fold){
+                plan.wideFold=true;
+                if(flow.schedule.first<=4096)flow.schedule.policy=RP_PARTITION;
+            }else if(flow.adapter=="av"){
+                flow.schedule.policy=RP_REUSE;
+            }else if((flow.adapter=="members"||flow.adapter=="fastgz")&&
+                     flow.schedule.first>=65536&&!flow.schedule.reverse){
+                flow.schedule.policy=RP_BATCH;
             }
             if(!emitImage(root,flow,plan,argv[2]))flow.link(root,object(plan,&flow.schedule),argv[2]);
             fprintf(stderr,"fused %s %s loops=%d->1 tile=%u scratch=%d->0 step=%u\n",flow.adapter.c_str(),

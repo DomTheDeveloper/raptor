@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory(dir=out.parent) as d:
             if kind == 1 and mode == flags and base <= at and at+len(signature) <= base+size:
                 return at
         raise RuntimeError('unexpected section permissions')
-    header = struct.pack('<8s8sII',b'RIMAGE02',name.encode(),slot(b'\xcc'*320,5),slot(b'\xa7'*336,4))
+    header = struct.pack('<8s8sII',b'RIMAGE03',name.encode(),slot(b'\xcc'*448,5),slot(b'\xa7'*336,4))
     tmp = p(d) / 'runtime'
     tmp.write_bytes(header+data+hashlib.sha256(header+data).digest())
     os.replace(tmp,out)

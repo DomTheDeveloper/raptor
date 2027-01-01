@@ -86,21 +86,55 @@ struct DecodeJob {
     Packet *input[2];
     U (*hashes)[32];
     int failed;
+    U *saved;
+    size_t capacity;
+    int sizes[2];
+    U digest[2][32];
 };
+// The checked graph and the digest depend only on the ordered pair.
+// Compare all bytes before gray_packet compacts either writable packet.
+// Keep at most one successful pair per worker within this invocation.
+static int replay(struct DecodeJob *j,const struct PacketInfo v[2]){
+    if(!(cfg.policy&RP_REUSE))return 0;
+    for(int i=0;i<2;i++)
+        if(v[i].flags!=1||!v[i].data||v[i].size<45||v[i].size>(512<<10))return 0;
+    size_t size=(size_t)v[0].size+v[1].size;
+    if(j->sizes[0]==v[0].size&&j->sizes[1]==v[1].size&&
+       !memcmp(j->saved,v[0].data,v[0].size)&&
+       !memcmp(j->saved+v[0].size,v[1].data,v[1].size)){
+        memcpy(j->hashes,j->digest,sizeof j->digest);
+        return 1;
+    }
+    if(size>j->capacity){
+        U *p=realloc(j->saved,size);
+        if(!p)return 0;
+        j->saved=p;j->capacity=size;
+    }
+    j->sizes[0]=0;
+    memcpy(j->saved,v[0].data,v[0].size);
+    memcpy(j->saved+v[0].size,v[1].data,v[1].size);
+    return -1; // candidate, commit only after both decodes and the sink
+}
 static void decode_pair(void *arg){
     struct DecodeJob *j=arg;
     struct FrameInfo v[2]={0};
+    struct PacketInfo info[2];
+    for(int i=0;i<2;i++)memcpy(&info[i],j->input[i],sizeof info[i]);
+    int reuse=replay(j,info);
+    if(reuse>0){j->failed=0;return;}
     j->failed=1;
     for(int i=0;i<2;i++){
-        struct PacketInfo info;
-        memcpy(&info,j->input[i],sizeof info);
-        if(!gray_packet(&j->scratch,info,i))return;
+        if(!gray_packet(&j->scratch,info[i],i))return;
         v[i].data[0]=j->scratch.rows[i]+1;
         v[i].linesize[0]=cfg.first+1;
     }
     // Each pair writes its own two result slots. Only the main thread
     // publishes them, in presentation order, after all jobs succeed.
     j->failed=pair(v,j->hashes)!=0;
+    if(!j->failed&&reuse<0){
+        for(int i=0;i<2;i++)j->sizes[i]=info[i].size;
+        memcpy(j->digest,j->hashes,sizeof j->digest);
+    }
 }
 static unsigned fast_frames(Format *fmt,int idx,Packet *packet,U hashes[][32]){
     const size_t raw=(size_t)(cfg.first+1)*cfg.second;
@@ -148,6 +182,7 @@ cleanup:
             av_packet_free(&j->input[k]);
             free(j->scratch.rows[k]);
         }
+        free(j->saved);
         if(j->scratch.dec)libdeflate_free_decompressor(j->scratch.dec);
     }
     return answer;

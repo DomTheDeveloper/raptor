@@ -9,13 +9,13 @@ struct X86 {
         int d=(dest<0?int(code.size()):dest)-j;
         memcpy(code.data()+j-4,&d,4);
     }
-    void vectorBody(const Plan& p,bool mask,bool next=false){
+    void vectorBody(const Plan& p,bool mask,int next=0){
         int load=mask?0xc9:0x48,store=mask?0x49:0x48;
         // EVEX compressed disp8 is in 64-byte units for these vector moves.
         int mod=next?0x40:0;
         for(int j=0;j<2;j++){
             emit({0x62,0xf1,0x7f,load,0x6f,mod+4+8*j,7-j});
-            if(next)emit({1});
+            if(next)emit({next});
         }
         int reg=2;
         static const int op[]={0xda,0xde,0xe0,0xdc,0xd8,0xdb,0xeb,0xef,0xfc,0xf8};
@@ -34,7 +34,7 @@ struct X86 {
             int base=p.mode==Plan::Map?2:7;
             for(int j=0;j<2;j++){
                 emit({0x62,0xf1,0x7f,store,0x7f,mod+4+8*p.result[j],base-j});
-                if(next)emit({1});
+                if(next)emit({next});
             }
         }
     }
@@ -65,14 +65,17 @@ struct X86 {
         if(p.vectorStep){
             // Retain null, length, alias and divisibility checks. The
             // unrestricted kernel and irregular tails use the general loop.
-            need(p.mode==Plan::InPlace&&(p.vectorStep==64||p.vectorStep==128),"bad vector step");
+            need(p.mode==Plan::InPlace&&(p.vectorStep==64||p.vectorStep==128||p.vectorStep==256),"bad vector step");
             emit({0xf6,0xc2,int(p.vectorStep-1)}); // test dl,step-1
             fail.push_back(branch(0x85));
             emit({0x31,0xc0});
             while(code.size()%32)emit({0x90});
             int start=code.size();
             vectorBody(p,false);
-            if(p.vectorStep==128){
+            if(p.vectorStep==256){
+                for(int k=1;k<4;k++)vectorBody(p,false,k);
+                emit({0x48,0x05,0,1,0,0}); // add rax,256
+            }else if(p.vectorStep==128){
                 vectorBody(p,false,true);
                 emit({0x48,0x83,0xe8,0x80}); // sub rax,-128
             }else emit({0x48,0x83,0xc0,64});
@@ -83,18 +86,32 @@ struct X86 {
             emit({0x48,0xc7,0xc0,255,255,255,255,0xc3});
             return code;
         }
-        emit({0x31,0xc0,0x49,0x83,0xf8,0x40});
+        // Two vectors per reduction iteration. The remainder is 0..127.
+        // BZHI saturates to all ones for indices 64..127, so either
+        // one or two zero-masked vectors cover it without crossing n.
+        need(!p.wideFold||p.mode==Plan::Fold,"invalid reduction");
+        emit({0x31,0xc0});
+        if(p.wideFold)emit({0x49,0x81,0xf8,128,0,0,0});
+        else emit({0x49,0x83,0xf8,0x40});
         int tail=branch(0x82),loop=code.size();
         if(p.mode!=Plan::Map){
             while(code.size()%16)emit({0x90});
             loop=code.size();
         }
         vectorBody(p,false);
-        emit({0x48,0x83,0xc0,64,0x49,0x83,0xe8,64,0x49,0x83,0xf8,64});
+        if(p.wideFold){
+            vectorBody(p,false,1);
+            emit({0x48,0x83,0xe8,128,0x49,0x83,0xc0,128,0x49,0x81,0xf8,128,0,0,0});
+        }else emit({0x48,0x83,0xc0,64,0x49,0x83,0xe8,64,0x49,0x83,0xf8,64});
         bind(branch(0x83),loop);bind(tail);
-        emit({0x4d,0x85,0xc0});int done=branch(0x84);
+        emit({0x4d,0x85,0xc0});int done=branch(0x84),partial=code.size();
         emit({0x49,0xc7,0xc1,255,255,255,255,0xc4,0x42,0xb8,0xf5,0xc9,0xc4,0xc1,0xfb,0x92,0xc9});
-        vectorBody(p,true);bind(done);
+        vectorBody(p,true);
+        if(p.wideFold){
+            emit({0x48,0x83,0xc0,64,0x49,0x83,0xe8,64});
+            bind(branch(0x87),partial); // unsigned remaining > 64 before subtraction
+        }
+        bind(done);
         if(p.mode==Plan::Fold){
             // Horizontal sum of eight 64-bit lanes, returning in rax.
             emit({0x62,0x53,0xfd,0x48,0x3b,0xc8,1,0xc4,0xc1,0x3d,0xd4,0xc9,

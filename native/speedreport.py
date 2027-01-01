@@ -20,6 +20,10 @@ memory = ['## Resource costs', '',
           'Each cell shows prior RAPTOR, current RAPTOR and current C in that order. CPU time includes all threads.', '',
           '| Input | Median CPU ms | Median peak KiB | Executable bytes |',
           '|---|---:|---:|---:|']
+replay = ['## Repeatability against both C builds', '',
+          'A lead requires a lower median in each half and a 95% block bootstrap interval strictly on that side of zero. Open means neither direction cleared both tests. Percentages give the share of elapsed time saved by RAPTOR.', '',
+          '| Input | Before vs prior C | Now vs prior C | Now vs current C | Time saved now vs prior C (95% CI) |',
+          '|---|---|---|---|---:|']
 summary = {}
 
 
@@ -70,6 +74,20 @@ for a,d in cases:
     second = median(c[half:])/median(r[half:])
     heads.append(f"| {key} | {median(r):.2f} | {median(c):.2f} | {median(c)/median(r):.3f}× | {result['raptor_faster_rounds']}/{rounds} | {first:.3f}× | {second:.3f}× |")
     result['half_ratios'] = [first,second]
+    def outcome(rkey,ckey):
+        x,y = elapsed[rkey],elapsed[ckey]
+        halves = [median(y[:half])/median(x[:half]),median(y[half:])/median(x[half:])]
+        delta = savings(y,x)
+        win = 'RAPTOR' if min(halves)>1 and delta[1]>0 else 'C' if max(halves)<1 and delta[2]<0 else 'Open'
+        return dict(halves=halves,saved=delta,lead=win)
+    old=outcome('prior','prior-c')
+    frozen=outcome('raptor','prior-c')
+    result['before']=old
+    result['frozen']=frozen
+    ci=result['vs_c']
+    lead='RAPTOR' if min(first,second)>1 and ci[1]>0 else 'C' if max(first,second)<1 and ci[2]<0 else 'Open'
+    result['lead']=lead
+    replay.append(f"| {key} | {old['lead']} | {frozen['lead']} | {lead} | {display(frozen['saved'])} |")
     summary[key] = result
 Path('work/summary.json').write_text(json.dumps(summary,indent=2)+'\n')
 values = list(summary.values())
@@ -87,6 +105,6 @@ table[2:2] = [
     '',
     f"The geometric mean of RAPTOR elapsed time divided by C elapsed time was {ratio:.4f}×. Relative to prior RAPTOR it was {prior:.4f}×. Each input receives equal weight.",
     '']
-body = '\n'.join(table+['']+heads+['']+memory)+'\n'
+body = '\n'.join(table+['']+replay+['']+heads+['']+memory)+'\n'
 Path('work/results.md').write_text(body)
 print(body)

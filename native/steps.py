@@ -2,7 +2,7 @@ from common import *
 import struct,gzip,tempfile
 with tempfile.TemporaryDirectory(dir='work') as tmp:
     d=P(tmp)
-    for width,step in [(65,1),(192,64),(256,128)]:
+    for width,step in [(65,1),(192,64),(384,128),(256,256)]:
         src=P('programs/gzip.rap').read_text().replace('inflate gzip 262144','inflate gzip '+str(width))
         (d/'unit.rap').write_text(src)
         prog=d/'unit'
@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(dir='work') as tmp:
         offset=struct.unpack_from('<I',P(io+'gz.rti').read_bytes(),16)[0]
         assert binary[offset:offset+4]==b'\xf3\x0f\x1e\xfa'
         asm=d/'check.S'
-        asm.write_text(f'.text\n.p2align 5\n.globl raptor_inplace\nraptor_inplace:\n.incbin "{prog}",{offset},320\n.section .note.GNU-stack,"",@progbits\n')
+        asm.write_text(f'.text\n.p2align 5\n.globl raptor_inplace\nraptor_inplace:\n.incbin "{prog}",{offset},448\n.section .note.GNU-stack,"",@progbits\n')
         sp.run(['gcc','-O2','labs/stepcheck.c',asm,'-o',d/'check'],check=True)
         sp.run([d/'check',str(step)],check=True)
     # Inspect the packed ELF, independently of any section headers.
