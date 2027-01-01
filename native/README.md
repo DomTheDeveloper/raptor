@@ -2,9 +2,15 @@
 
 This directory contains the experimental Linux x86-64 compiler, runtime adapters and a comparison against hand-written AVX-512 C. Start the example below at the repository root, then stay in native/ for the other commands. The repository’s main CLI and its tests remain independent.
 
-## Run
+## Execution speed
 
-Open [Raptor_Runtime.html](Raptor_Runtime.html) locally for the tables. See [raw measurements](Raptor_Runtime.csv) and [examples](programs/). The CSV has 512 single-file and 32 two-file observations. All final runs used logical CPU 3 on the same shared Linux VM. The user-facing comparison emphasizes time to exit, peak RSS and actual executable size. Compilation timing was outside this experiment.
+See the [elapsed times and resource costs](speed/results.md), [measurement method](speed/README.md) and [880 timed runs](speed/runs.csv). Run `taskset -c 1,3,5,7 bash speed.sh` from a clean native/ checkout on a compatible host. Choose four available logical CPUs. The script writes under work/, bin/, reference/, results/ and speed/. The C comparison uses the same worker limits, adapters and libraries as RAPTOR.
+
+The compiled pipelines choose concurrency from CPU affinity, up to four lanes. Set `RAPTOR_THREADS=1` to disable workers or use 2 through 4 to lower the cap. Invalid values select one lane. Small inputs and thread creation failures have serial paths. Independent gzip members and PNG frame pairs can run concurrently. Standard gzip keeps one ordered writer. The compiler places member outputs directly in compression order. Set `RAPTOR_STREAM=1` to skip speculative whole-input decoding for members. `RAPTOR_SMALL=1` disables all parallel paths and speculative whole-input decoding.
+
+## Earlier single-CPU experiment
+
+Open [Raptor_Runtime.html](Raptor_Runtime.html) locally for the tables. See [raw measurements](Raptor_Runtime.csv) and [examples](programs/). The CSV has 512 single-file and 32 two-file observations. The earlier runs used logical CPU 3 on the same shared Linux VM. The user-facing comparison emphasizes time to exit, peak RSS and actual executable size. Compilation timing was outside this experiment.
 
 The tested host has AVX-512BW, BMI2, GCC and G++ 14, GNU ld 2.44, glibc 2.41, GNU make, libzstd, zlib and OpenSSL development files, libdeflate.so.0 and FFmpeg 7.1.6. The FFmpeg adapter uses the tested Linux x86-64 ABI for libavformat.so.61, libavcodec.so.61 and libavutil.so.59. Use Python 3 with sqlite3 and NumPy and keep assertions enabled. GCC sanitizers are needed for validate.sh. Build the examples from source on a compatible CPU. The vendored QuickJS core includes its MIT license. The SQLite amalgamation is version 3.54.1.
 
@@ -24,16 +30,16 @@ bin/video --batch work/test.mkv work/fresh.mkv
 bin/gz work/input.gz > work/result.gz
 ```
 
-For the full experiment run `bash replay.sh` from a fresh extraction. The replay reconstructs the earlier RAPTOR source tree in before/ using the reverse patch and verifies every source digest against baseline.sha256. Run in a disposable checkout because replay replaces the measurement files. Set CPU to override affinity. The implementation depends on a trusted compiler installation, native runtime images and matching libraries. Use a clean rebuild when any change. The compact images use packed relative relocations and omit the ELF section header directory. The loader still uses program headers. Set RAPTOR_FULL_LINK=1 at compilation for ordinary linking with section metadata.
+To apply the earlier single-CPU protocol to the current code, run `bash replay.sh` from a fresh extraction. The replay reconstructs the earlier RAPTOR source tree in previous/ and before/ using the reverse patches and verifies every source digest against speed/parent.sha256 and baseline.sha256. Run in a disposable checkout because replay replaces the measurement files. Set CPU to override affinity. The implementation depends on a trusted compiler installation, native runtime images and matching libraries. Use a clean rebuild when any change. The compact images use packed relative relocations and omit the ELF section header directory. The loader still uses program headers. Set RAPTOR_FULL_LINK=1 at compilation for ordinary linking with section metadata.
 
 ## Implementation
 
 - The compiler infers the common power-of-two divisor of all dispatched in-place lengths. It emits a checked two-vector loop for multiples of 128, one vector for multiples of 64, and a mask for irregular tails. The public kernel ABI remains general. The private loop rejects zero, excessive, overlapping, null or nondivisible calls. Rows and final partial tiles follow the same bound.
-- SQL runs on read-only SQLite with a 128 MiB file mapping ceiling. After each 4 MiB of blob input the adapter borrows the Unix VFS mapping, asks Linux to release the resident file-backed pages, and releases the reference before continuing. Eviction is advisory and does not guarantee a memory cap. Native SQLite locking, transactions and WAL remain in place. Use stable local files without external truncation. RAPTOR_SMALL=1 selects cache-only scanning. The SQLite amalgamation uses -Os and independent sections so the linker can discard unused code.
+- SQL runs on read-only SQLite with a 128 MiB file mapping ceiling. After each 4 MiB of blob input the adapter borrows the Unix VFS mapping, asks Linux to release the resident file-backed pages, and releases the reference before continuing. Eviction is advisory and does not guarantee a memory cap. Native SQLite locking, transactions and WAL remain in place. Use stable local files without external truncation. RAPTOR_SMALL=1 selects cache-only scanning. SQLite routes overflow pages through its pager and disables allocation statistics by default. The amalgamation uses -Os and independent sections so the linker can discard unused code.
 - Video processing uses FFmpeg Matroska demuxing. The eligible grayscale PNG path makes each packet writable, validates chunks and compacts the compressed data into its consumed prefix. It reconstructs supported filters with libdeflate and native row operations and uses OpenSSL for checksums. Unsupported streams restart via libavcodec. RAPTOR_SMALL=1 selects that route directly. Batch mode prints a complete framehash document per input, resets ordinals, and stops at the first error. Ignore partial stdout on any failure.
 - The default gzip path keeps a single byte-identical zlib stream on these tests and reduces both I/O buffers to 8 KiB. The fastgzip option permits a different encoding of an identical payload, with greater memory use. Both compare each run with the corresponding encoder's bytes. The existing members mode remains available.
 
-## Evidence and limits
+## Earlier evidence and limits
 
 The comparison measures RAPTOR application pipelines using real libraries. The upstream CLI programs serve different purposes. These are two deterministic inputs per task. The second set was available during development. Results from a shared machine can vary substantially across runs. Each balanced batch contains four timed runs per variant in rotating order. The report gives paired 95% bootstrap intervals. The new hand-written C control uses the same adapter objects and linker flags plus its own two-vector AVX-512 loop for applicable lengths. The old C and RAPTOR controls retain the prior build configuration. The runtime gains that carry over to C are shared improvements. File sizes exclude the installed dependencies.
 

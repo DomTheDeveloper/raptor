@@ -1,0 +1,495 @@
+diff --git a/raptor/verified/Makefile b/raptor/verified/Makefile
+index 2e80950..04d7e86 100644
+--- a/raptor/verified/Makefile
++++ b/raptor/verified/Makefile
+@@ -30,9 +30,9 @@ pipelines: kernel io/sql.o io/av.o io/gz.o io/members.o io/fastgz.o io/sqlite3.o
+ io/fastgz.o: IO_OPT = -Os
+ IO_OPT = -O3
+ io/%.o: io/%.c io/contract.h io/avprefix.h
+-	$(CC) -std=gnu11 $(IO_OPT) -march=native -fPIC -fwrapv -Wall -Wextra -ffunction-sections -fdata-sections -I../../upstream -c $< -o $@
+-io/sqlite3.o: ../../upstream/sqlite3.c
+-	$(CC) -Os -ffunction-sections -fdata-sections -march=native -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION -fPIC -c $< -o $@
++	$(CC) -pthread -std=gnu11 $(IO_OPT) -march=native -fPIC -fwrapv -Wall -Wextra -ffunction-sections -fdata-sections -I../../upstream -c $< -o $@
++io/sqlite3.o: ../../upstream/sqlite3.c Makefile
++	$(CC) -Os -ffunction-sections -fdata-sections -march=native -DSQLITE_THREADSAFE=1 -DSQLITE_DIRECT_OVERFLOW_READ=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_OMIT_LOAD_EXTENSION -fPIC -c $< -o $@
+ 
+ io/members.o io/gz.o: io/gzinput.h
+ 
+@@ -40,11 +40,14 @@ io/members.o io/gz.o: io/gzinput.h
+ images: pipelines io/sql.rti io/av.rti io/gz.rti io/members.rti io/fastgz.rti
+ io/sql.rti: io/sqlite3.o
+ io/sql.rti: LIBS = io/sqlite3.o -lm -ldl -pthread
+-io/av.rti: LIBS = -l:libavformat.so.61 -l:libavcodec.so.61 -l:libavutil.so.59 -lcrypto -l:libdeflate.so.0
+-io/gz.rti: LIBS = -lz
+-io/fastgz.rti io/members.rti: LIBS = -lz -l:libdeflate.so.0
++io/av.rti: LIBS = -pthread -l:libavformat.so.61 -l:libavcodec.so.61 -l:libavutil.so.59 -lcrypto -l:libdeflate.so.0
++io/gz.rti: LIBS = -pthread -lz
++io/fastgz.rti io/members.rti: LIBS = -pthread -lz -l:libdeflate.so.0
+ io/%.rti: io/%.o io/slots.S io/prepare.py Makefile
+ 	python3 io/prepare.py $@ $(CC) $(LIBS)
+ io/av.o: io/png.h io/inflate.h
+ io/fastgz.o: io/inflate.h io/block.h io/gz.c io/gzinput.h
+ io/sql.o: io/scan.h
++io/gz.o io/members.o io/av.o io/fastgz.o: io/parallel.h
++io/fastgz.o io/gz.o: io/encode.h
++io/members.o: io/block.h io/inflate.h
+diff --git a/raptor/verified/io/av.c b/raptor/verified/io/av.c
+index de06d0e..5e46391 100644
+--- a/raptor/verified/io/av.c
++++ b/raptor/verified/io/av.c
+@@ -1,3 +1,4 @@
++#define _GNU_SOURCE
+ #include "contract.h"
+ #include "avprefix.h"
+ #include <stdio.h>
+diff --git a/raptor/verified/io/avprefix.h b/raptor/verified/io/avprefix.h
+index e2b6d70..6039523 100644
+--- a/raptor/verified/io/avprefix.h
++++ b/raptor/verified/io/avprefix.h
+@@ -33,5 +33,6 @@ int av_frame_make_writable(Frame*);
+ Packet* av_packet_alloc(void);
+ int av_packet_make_writable(Packet*);
+ void av_packet_free(Packet**);
++void av_packet_move_ref(Packet*,Packet*);
+ void av_packet_unref(Packet*);
+ #define AV_END (-541478725)
+diff --git a/raptor/verified/io/encode.h b/raptor/verified/io/encode.h
+new file mode 100644
+index 0000000..d586780
+--- /dev/null
++++ b/raptor/verified/io/encode.h
+@@ -0,0 +1,76 @@
++#pragma once
++#include "parallel.h"
++#include <stdatomic.h>
++
++// One ordered writer owns the zlib stream and stdout. Queue several pairs
++// so a delayed producer wakeup need not stall an otherwise runnable writer.
++enum { DEPTH=4 };
++struct Encoder {
++    struct Stream *stream;
++    U *planes[DEPTH];
++    sem_t ready,space;
++    atomic_int failed;
++};
++static int write_pair(struct Stream *s,U *x){
++    U *y=x+cfg.first;
++    U *first=cfg.reverse?y:x,*second=cfg.reverse?x:y;
++    // Keep the original tile boundaries and flush policy for byte replay.
++    for(unsigned j=0;j<cfg.first;j+=cfg.tile){
++        unsigned len=cfg.first-j<cfg.tile?cfg.first-j:cfg.tile;
++        if(push(s,first+j,len))return -1;
++    }
++    return push(s,second,cfg.first);
++}
++static void drain_queue(void *arg){
++    struct Encoder *e=arg;
++    for(unsigned i=0;;i=(i+1)%DEPTH){
++        acquire(&e->ready);
++        U *p=e->planes[i];
++        if(!p)return;
++        if(write_pair(e->stream,p)){
++            atomic_store(&e->failed,1);
++            release_slot(&e->space);
++            return;
++        }
++        release_slot(&e->space);
++    }
++}
++// Return 0 only before consuming input, so the serial fallback can run.
++static int overlap_pairs(struct Stream *s){
++    if(cfg.first<65536||parallelism()<2)return 0;
++    struct Worker worker={0};
++    struct Encoder e={.stream=s};
++    U *slots=malloc(DEPTH*2u*cfg.first);
++    if(!slots)return 0;
++    int result=0,seen=0;
++    if(sem_init(&e.ready,0,0))goto cleanup;
++    if(sem_init(&e.space,0,DEPTH))goto destroy_ready;
++    launch(&worker);
++    if(worker.active){
++        submit(&worker,drain_queue,&e);
++        result=-1;
++        for(unsigned i=0;;i=(i+1)%DEPTH){
++            acquire(&e.space);
++            if(atomic_load(&e.failed))break;
++            U *x=slots+i*2u*cfg.first,*y=x+cfg.first;
++            int rc=take(s,x,cfg.first);
++            if(rc!=1||take(s,y,cfg.first)!=1||raptor_inplace(x,y,cfg.first)){
++                if(!rc&&seen)result=1;
++                e.planes[i]=NULL;
++                release_slot(&e.ready);
++                break;
++            }
++            e.planes[i]=x;
++            release_slot(&e.ready);
++            seen=1;
++        }
++        shutdown_worker(&worker);
++        if(atomic_load(&e.failed))result=-1;
++    }
++    sem_destroy(&e.space);
++destroy_ready:
++    sem_destroy(&e.ready);
++cleanup:
++    free(slots);
++    return result;
++}
+diff --git a/raptor/verified/io/gz.c b/raptor/verified/io/gz.c
+index 634af35..a4e7d22 100644
+--- a/raptor/verified/io/gz.c
++++ b/raptor/verified/io/gz.c
+@@ -1,3 +1,4 @@
++#define _GNU_SOURCE
+ #include "gzinput.h"
+ static int push(struct Stream*s,U*p,unsigned n){
+     z_stream*z=&s->out;z->next_in=p;z->avail_in=n;
+@@ -16,6 +17,8 @@ static int push(struct Stream*s,U*p,unsigned n){
+ #ifdef FAST_GZIP
+ #include "block.h"
+ static int encode(FILE*);
++#else
++#include "encode.h"
+ #endif
+ int main(int argc,char**argv){
+     if(argc!=2)return 2;
+@@ -32,8 +35,14 @@ int main(int argc,char**argv){
+     if(inflateInit2(&s->in,31)!=Z_OK)goto done;
+     if(deflateInit2(&s->out,(int)cfg.second,Z_DEFLATED,31,8,Z_DEFAULT_STRATEGY)!=Z_OK)goto done;
+     s->out.next_out=s->dst;s->out.avail_out=CAP;
+-    unsigned seen=0;
+-    for(;;){
++#ifdef FAST_GZIP
++    int status=0;
++#else
++    int status=overlap_pairs(s);
++#endif
++    if(status<0)goto done;
++    unsigned seen=status>0;
++    if(!status)for(;;){
+         int rc=take(s,a,cfg.first);
+         if(rc<0)goto done;
+         if(!rc)break;
+diff --git a/raptor/verified/io/members.c b/raptor/verified/io/members.c
+index a4e9b47..32c0471 100644
+--- a/raptor/verified/io/members.c
++++ b/raptor/verified/io/members.c
+@@ -1,41 +1,94 @@
++#define _GNU_SOURCE
+ #include "gzinput.h"
+ struct libdeflate_compressor;
+ extern struct libdeflate_compressor *libdeflate_alloc_compressor(int);
+ extern void libdeflate_free_compressor(struct libdeflate_compressor *);
+ extern size_t libdeflate_gzip_compress_bound(struct libdeflate_compressor *, size_t);
+ extern size_t libdeflate_gzip_compress(struct libdeflate_compressor *,const void*,size_t,void*,size_t);
+-// One independently decodable member per complete pair. No concatenation
+-// copy: inflate directly into the two final offsets, then transform there.
++#include "block.h"
++#include "parallel.h"
++
++struct Member {
++    struct Worker worker;
++    struct libdeflate_compressor *compressor;
++    U *input,*output;
++    size_t cap,len;
++};
++static void compress_pair(void *arg){
++    struct Member *m=arg;
++    unsigned n=cfg.first;
++    m->len=0;
++    if(raptor_inplace(m->input+cfg.reverse*n,m->input+(1-cfg.reverse)*n,n))return;
++    m->len=libdeflate_gzip_compress(m->compressor,m->input,2*n,m->output,m->cap);
++}
++static int publish_member(struct Member *m){
++    finish(&m->worker);
++    return m->len&&fwrite(m->output,1,m->len,stdout)==m->len;
++}
+ int main(int argc,char**argv){
+     if(argc!=2)return 2;
+-    unsigned n=cfg.first;
+-    struct libdeflate_compressor*c=libdeflate_alloc_compressor(cfg.second);
+-    if(!c)return 3;
+-    size_t cap=libdeflate_gzip_compress_bound(c,2*n);
+-    U *pair=malloc(2*n),*out=malloc(cap);
+-    struct Stream*s=calloc(1,sizeof *s);
+-    int answer=3;
+-    if(!pair||!out||!s)goto done;
+-    s->file=fopen(argv[1],"rb");
+-    if(!s->file||inflateInit2(&s->in,31)!=Z_OK)goto done;
+-    U *a=pair+cfg.reverse*n,*b=pair+(1-cfg.reverse)*n;
++    int result=3;
++    struct Stream *s=calloc(1,sizeof *s);
++    struct Member jobs[MAX_JOBS]={0};
++    unsigned n=cfg.first,size=0,offset=0;
++    U *blockdata=NULL,*buffers=NULL;
++    unsigned lanes=n>=32768?parallelism():1;
++    if(!s||!(s->file=fopen(argv[1],"rb")))goto done;
++    // With plane placement compiled into stores, a verified whole-member
++    // decode can be partitioned into disjoint pairs without another copy.
++    if(!cfg.reverse&&!getenv("RAPTOR_STREAM"))blockdata=block(s->file,&size);
++    if(blockdata){
++        if(size/(2*n)<lanes)lanes=size/(2*n);
++    }else{
++        buffers=malloc(2*n*lanes);
++        if(!buffers||inflateInit2(&s->in,31)!=Z_OK)goto done;
++    }
++    for(unsigned i=0;i<lanes;i++){
++        struct Member *m=&jobs[i];
++        m->compressor=libdeflate_alloc_compressor(cfg.second);
++        if(!m->compressor)goto done;
++        m->cap=libdeflate_gzip_compress_bound(m->compressor,2*n);
++        if(!m->cap||!(m->output=malloc(m->cap)))goto done;
++        if(i+1<lanes)launch(&m->worker);
++    }
++    unsigned head=0,pending=0;
+     int seen=0;
+     for(;;){
+-        int rc=take(s,a,n);
+-        if(rc<0)goto done;
+-        if(!rc)break;
+-        if(take(s,b,n)!=1||raptor_inplace(a,b,n))goto done;
+-        size_t len=libdeflate_gzip_compress(c,pair,2*n,out,cap);
+-        if(!len||fwrite(out,1,len,stdout)!=len)goto done;
+-        seen=1;
++        if(pending==lanes){
++            if(!publish_member(&jobs[head]))goto done;
++            head=(head+1)%lanes;pending--;
++        }
++        unsigned id=(head+pending)%lanes;
++        struct Member *m=&jobs[id];
++        if(blockdata){
++            if(offset==size)break;
++            m->input=blockdata+offset;offset+=2*n;
++        }else{
++            m->input=buffers+id*2*n;
++            int rc=take(s,m->input+cfg.reverse*n,n);
++            if(rc<0)goto done;
++            if(!rc)break;
++            if(take(s,m->input+(1-cfg.reverse)*n,n)!=1)goto done;
++        }
++        submit(&m->worker,compress_pair,m);pending++;seen=1;
+     }
+-    if(seen&&!fflush(stdout)&&!ferror(stdout))answer=0;
++    while(pending){
++        if(!publish_member(&jobs[head]))goto done;
++        head=(head+1)%lanes;pending--;
++    }
++    if(seen&&!fflush(stdout)&&!ferror(stdout))result=0;
+ done:
++    for(unsigned i=0;i<lanes;i++){
++        struct Member *m=&jobs[i];
++        shutdown_worker(&m->worker);
++        if(m->compressor)libdeflate_free_compressor(m->compressor);
++        free(m->output);
++    }
+     if(s){
+         if(s->in.state)inflateEnd(&s->in);
+         if(s->file)fclose(s->file);
+     }
+-    free(out);free(pair);free(s);libdeflate_free_compressor(c);
+-    if(answer)fprintf(stderr,"invalid gzip stream, plane or output\n");
+-    return answer;
++    free(s);free(buffers);free(blockdata);
++    if(result)fprintf(stderr,"invalid gzip stream, plane or output\n");
++    return result;
+ }
+diff --git a/raptor/verified/io/parallel.h b/raptor/verified/io/parallel.h
+new file mode 100644
+index 0000000..d7f4371
+--- /dev/null
++++ b/raptor/verified/io/parallel.h
+@@ -0,0 +1,70 @@
++#pragma once
++#include <errno.h>
++#include <pthread.h>
++#include <sched.h>
++#include <semaphore.h>
++#include <stdlib.h>
++#include <string.h>
++
++// Single producer. Each worker owns one slot until the completion signal.
++// Threads live for one input. A failed launch runs that slot synchronously.
++enum { MAX_JOBS=4 };
++static unsigned parallelism(void){
++    if(getenv("RAPTOR_SMALL"))return 1;
++    const char *s=getenv("RAPTOR_THREADS");
++    unsigned n=MAX_JOBS;
++    if(s){
++        if(s[0]<'1'||s[0]>'4'||s[1])return 1;
++        n=(unsigned)(s[0]-'0');
++    }
++    cpu_set_t mask;
++    if(sched_getaffinity(0,sizeof mask,&mask))return 1;
++    unsigned permitted=CPU_COUNT(&mask);
++    return permitted<n?(permitted?permitted:1):n;
++}
++struct Worker {
++    pthread_t thread;
++    sem_t start,finished;
++    void (*run)(void *);
++    void *arg;
++    int active,busy;
++};
++static void acquire(sem_t *s){
++    while(sem_wait(s))if(errno!=EINTR)abort();
++}
++static void release_slot(sem_t *s){
++    if(sem_post(s))abort();
++}
++static void *worker_main(void *arg){
++    struct Worker *w=arg;
++    for(;;){
++        acquire(&w->start);
++        if(!w->run)return NULL;
++        w->run(w->arg);
++        release_slot(&w->finished);
++    }
++}
++static void launch(struct Worker *w){
++    if(sem_init(&w->start,0,0))return;
++    if(!sem_init(&w->finished,0,0)){
++        if(!pthread_create(&w->thread,NULL,worker_main,w)){w->active=1;return;}
++        sem_destroy(&w->finished);
++    }
++    sem_destroy(&w->start);
++}
++static void submit(struct Worker *w,void (*run)(void *),void *arg){
++    if(!w->active){run(arg);return;}
++    if(w->busy)abort();
++    w->arg=arg;w->run=run;w->busy=1;
++    release_slot(&w->start);
++}
++static void finish(struct Worker *w){
++    if(w->busy){acquire(&w->finished);w->busy=0;}
++}
++static void shutdown_worker(struct Worker *w){
++    if(!w->active)return;
++    finish(w);w->run=NULL;release_slot(&w->start);
++    if(pthread_join(w->thread,NULL))abort();
++    sem_destroy(&w->finished);sem_destroy(&w->start);
++    w->active=0;
++}
+diff --git a/raptor/verified/io/png.h b/raptor/verified/io/png.h
+index a9501c2..2aa1ecc 100644
+--- a/raptor/verified/io/png.h
++++ b/raptor/verified/io/png.h
+@@ -78,35 +78,76 @@ static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
+     return 1;
+ }
+ #define LIMIT 256
++#include "parallel.h"
++struct DecodeJob {
++    struct Worker worker;
++    struct Scratch scratch;
++    Packet *input[2];
++    U (*hashes)[32];
++    int failed;
++};
++static void decode_pair(void *arg){
++    struct DecodeJob *j=arg;
++    struct FrameInfo v[2]={0};
++    j->failed=1;
++    for(int i=0;i<2;i++){
++        struct PacketInfo info;
++        memcpy(&info,j->input[i],sizeof info);
++        if(!gray_packet(&j->scratch,info,i))return;
++        v[i].data[0]=j->scratch.rows[i]+1;
++        v[i].linesize[0]=cfg.first+1;
++    }
++    // Each pair writes its own two result slots. Only the main thread
++    // publishes them, in presentation order, after all jobs succeed.
++    j->failed=pair(v,j->hashes)!=0;
++}
+ static unsigned fast_frames(Format *fmt,int idx,Packet *packet,U hashes[][32]){
+-    const unsigned stride=cfg.first+1;
+-    const size_t raw=(size_t)stride*cfg.second;
++    const size_t raw=(size_t)(cfg.first+1)*cfg.second;
+     if(raw<65536||raw>(1<<24)||getenv("RAPTOR_SMALL"))return 0;
+-    struct Scratch s={libdeflate_alloc_decompressor(),{malloc(raw),malloc(raw)}};
++    struct DecodeJob jobs[MAX_JOBS]={0};
++    unsigned n=raw>=(1<<20)?parallelism():1;
++    while(n>1 && 2*raw*n>(64u<<20))n--;
+     unsigned count=0,answer=0;
+-    if(!s.dec||!s.rows[0]||!s.rows[1])goto done;
+     for(;;){
+         int rc=av_read_frame(fmt,packet);
+         if(rc==AV_END){if(count&&!(count&1))answer=count;break;}
+         if(rc<0)break;
+         struct PacketInfo info;memcpy(&info,packet,sizeof info);
+         if(info.index!=idx){av_packet_unref(packet);continue;}
+-        if(av_packet_make_writable(packet)<0)break;
+-        memcpy(&info,packet,sizeof info);
+-        if(count>=LIMIT||!gray_packet(&s,info,count&1))break;
+-        av_packet_unref(packet);
+-        if(++count%2==0){
+-            struct FrameInfo v[2]={0};
+-            for(int i=0;i<2;i++){
+-                v[i].data[0]=s.rows[i]+1;
+-                v[i].linesize[0]=stride;
++        if(count>=LIMIT||info.size<45||info.size>(1<<24)||av_packet_make_writable(packet)<0)break;
++        unsigned slot=(count/2)%n;
++        struct DecodeJob *j=&jobs[slot];
++        if(!(count&1)){
++            finish(&j->worker);
++            if(j->failed)break;
++            if(!j->scratch.dec){
++                j->scratch.dec=libdeflate_alloc_decompressor();
++                if(!j->scratch.dec)goto cleanup;
++                for(int k=0;k<2;k++){
++                    j->scratch.rows[k]=malloc(raw);
++                    j->input[k]=av_packet_alloc();
++                    if(!j->input[k]||!j->scratch.rows[k])goto cleanup;
++                }
++                if(slot+1<n)launch(&j->worker);
+             }
+-            if(pair(v,hashes+count-2))break;
++            j->hashes=hashes+count;
+         }
++        Packet *dst=j->input[count&1];
++        av_packet_unref(dst);
++        av_packet_move_ref(dst,packet);
++        if(++count%2==0)submit(&j->worker,decode_pair,j);
+     }
+-done:
++cleanup:
+     av_packet_unref(packet);
+-    if(s.dec)libdeflate_free_decompressor(s.dec);
+-    free(s.rows[0]);free(s.rows[1]);
++    for(unsigned i=0;i<n;i++){
++        struct DecodeJob *j=&jobs[i];
++        shutdown_worker(&j->worker);
++        if(j->failed)answer=0;
++        for(int k=0;k<2;k++){
++            av_packet_free(&j->input[k]);
++            free(j->scratch.rows[k]);
++        }
++        if(j->scratch.dec)libdeflate_free_decompressor(j->scratch.dec);
++    }
+     return answer;
+ }
+diff --git a/raptor/verified/kernel.cpp b/raptor/verified/kernel.cpp
+index 5cac19d..7f8a192 100644
+--- a/raptor/verified/kernel.cpp
++++ b/raptor/verified/kernel.cpp
+@@ -180,7 +180,7 @@ int main(int argc,char**argv){
+             // A fresh input pair is never observed after the sink. For a
+             // rolling gzip consumer put the first output in the short-lived
+             // plane. For contiguous compression put it in the first plane.
+-            if(flow.adapter=="gz"||flow.adapter=="fastgz"){
++            if(flow.adapter=="gz"||flow.adapter=="fastgz"||flow.adapter=="members"){
+                 unsigned desired=flow.adapter=="gz";
+                 if(flow.schedule.reverse!=desired){
+                     swap(plan.result[0],plan.result[1]);
+diff --git a/raptor/verified/pipeline.h b/raptor/verified/pipeline.h
+index 71fb70f..eba13bf 100644
+--- a/raptor/verified/pipeline.h
++++ b/raptor/verified/pipeline.h
+@@ -96,7 +96,7 @@ struct Pipeline {
+         writeFd(fd,obj);need(lseek(fd,0,SEEK_SET)==0,"seek failed");
+         string temp=target+".XXXXXX";
+         int out=mkstemp(temp.data());need(out>=0,"cannot create output");close(out);
+-        vector<string> args={"gcc","-Wl,--gc-sections",dir+adapter+".o","/proc/self/fd/"+to_string(fd)};
++        vector<string> args={"gcc","-Wl,--gc-sections","-pthread",dir+adapter+".o","/proc/self/fd/"+to_string(fd)};
+         if(reduction)args.insert(args.end(),{dir+"sqlite3.o","-lm","-ldl","-pthread"});
+         args.insert(args.end(),libs.begin(),libs.end());args.insert(args.end(),{"-o",temp});
+         vector<char*> argv;for(auto& a:args)argv.push_back(a.data());argv.push_back(nullptr);

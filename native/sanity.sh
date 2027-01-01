@@ -2,11 +2,11 @@
 set -euo pipefail
 export ASAN_OPTIONS=detect_leaks=0
 mkdir -p work
-flags=(-std=gnu11 -march=native -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie)
+flags=(-pthread -std=gnu11 -march=native -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie)
 av=(-l:libavformat.so.61 -l:libavcodec.so.61 -l:libavutil.so.59 -lcrypto -l:libdeflate.so.0)
 gcc "${flags[@]}" -ffunction-sections -fdata-sections -Wl,--gc-sections labs/rows.c -o work/rows
 work/rows
-for i in 2 5; do
+for i in 2 3 4 5; do
     if [[ "$i" == 2 ]];then
         app=video
         adapter=av
@@ -17,6 +17,8 @@ for i in 2 5; do
         adapter=fastgz
         inputs=(work/input.gz work/fresh.gz)
         libs=(-lz -l:libdeflate.so.0)
+        if [[ "$i" == 3 ]]; then app=gzip; adapter=gz; libs=(-lz); fi
+        if [[ "$i" == 4 ]]; then app=members; adapter=members; fi
     fi
     gcc "${flags[@]}" -DAPP=$i labs/manual.c raptor/verified/io/$adapter.c "${libs[@]}" -o work/safe
     for input in "${inputs[@]}";do
@@ -24,6 +26,13 @@ for i in 2 5; do
         "bin/$app-native" "$input" | cmp - work/safe.out
         echo PASS "$app" "$input" ASan UBSan
     done
+    if [[ "$i" != 5 ]]; then
+        gcc "${flags[@]}" -DAPP=$i labs/manual.c labs/no_threads.c -Wl,--wrap=pthread_create \
+            raptor/verified/io/$adapter.c "${libs[@]}" -o work/serial
+        work/serial "${inputs[1]}" >work/serial.out
+        cmp work/safe.out work/serial.out
+        echo PASS "$app" failed thread launch
+    fi
 done
 gcc "${flags[@]}" -Iupstream -DAPP=1 labs/manual.c raptor/verified/io/sql.c raptor/verified/io/sqlite3.o -lm -ldl -pthread -o work/safe
 for input in work/tiles.db work/fresh.db; do

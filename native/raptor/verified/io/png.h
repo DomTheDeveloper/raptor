@@ -78,35 +78,76 @@ static int gray_packet(struct Scratch*s,struct PacketInfo v,unsigned slot){
     return 1;
 }
 #define LIMIT 256
+#include "parallel.h"
+struct DecodeJob {
+    struct Worker worker;
+    struct Scratch scratch;
+    Packet *input[2];
+    U (*hashes)[32];
+    int failed;
+};
+static void decode_pair(void *arg){
+    struct DecodeJob *j=arg;
+    struct FrameInfo v[2]={0};
+    j->failed=1;
+    for(int i=0;i<2;i++){
+        struct PacketInfo info;
+        memcpy(&info,j->input[i],sizeof info);
+        if(!gray_packet(&j->scratch,info,i))return;
+        v[i].data[0]=j->scratch.rows[i]+1;
+        v[i].linesize[0]=cfg.first+1;
+    }
+    // Each pair writes its own two result slots. Only the main thread
+    // publishes them, in presentation order, after all jobs succeed.
+    j->failed=pair(v,j->hashes)!=0;
+}
 static unsigned fast_frames(Format *fmt,int idx,Packet *packet,U hashes[][32]){
-    const unsigned stride=cfg.first+1;
-    const size_t raw=(size_t)stride*cfg.second;
+    const size_t raw=(size_t)(cfg.first+1)*cfg.second;
     if(raw<65536||raw>(1<<24)||getenv("RAPTOR_SMALL"))return 0;
-    struct Scratch s={libdeflate_alloc_decompressor(),{malloc(raw),malloc(raw)}};
+    struct DecodeJob jobs[MAX_JOBS]={0};
+    unsigned n=raw>=(1<<20)?parallelism():1;
+    while(n>1 && 2*raw*n>(64u<<20))n--;
     unsigned count=0,answer=0;
-    if(!s.dec||!s.rows[0]||!s.rows[1])goto done;
     for(;;){
         int rc=av_read_frame(fmt,packet);
         if(rc==AV_END){if(count&&!(count&1))answer=count;break;}
         if(rc<0)break;
         struct PacketInfo info;memcpy(&info,packet,sizeof info);
         if(info.index!=idx){av_packet_unref(packet);continue;}
-        if(av_packet_make_writable(packet)<0)break;
-        memcpy(&info,packet,sizeof info);
-        if(count>=LIMIT||!gray_packet(&s,info,count&1))break;
-        av_packet_unref(packet);
-        if(++count%2==0){
-            struct FrameInfo v[2]={0};
-            for(int i=0;i<2;i++){
-                v[i].data[0]=s.rows[i]+1;
-                v[i].linesize[0]=stride;
+        if(count>=LIMIT||info.size<45||info.size>(1<<24)||av_packet_make_writable(packet)<0)break;
+        unsigned slot=(count/2)%n;
+        struct DecodeJob *j=&jobs[slot];
+        if(!(count&1)){
+            finish(&j->worker);
+            if(j->failed)break;
+            if(!j->scratch.dec){
+                j->scratch.dec=libdeflate_alloc_decompressor();
+                if(!j->scratch.dec)goto cleanup;
+                for(int k=0;k<2;k++){
+                    j->scratch.rows[k]=malloc(raw);
+                    j->input[k]=av_packet_alloc();
+                    if(!j->input[k]||!j->scratch.rows[k])goto cleanup;
+                }
+                if(slot+1<n)launch(&j->worker);
             }
-            if(pair(v,hashes+count-2))break;
+            j->hashes=hashes+count;
         }
+        Packet *dst=j->input[count&1];
+        av_packet_unref(dst);
+        av_packet_move_ref(dst,packet);
+        if(++count%2==0)submit(&j->worker,decode_pair,j);
     }
-done:
+cleanup:
     av_packet_unref(packet);
-    if(s.dec)libdeflate_free_decompressor(s.dec);
-    free(s.rows[0]);free(s.rows[1]);
+    for(unsigned i=0;i<n;i++){
+        struct DecodeJob *j=&jobs[i];
+        shutdown_worker(&j->worker);
+        if(j->failed)answer=0;
+        for(int k=0;k<2;k++){
+            av_packet_free(&j->input[k]);
+            free(j->scratch.rows[k]);
+        }
+        if(j->scratch.dec)libdeflate_free_decompressor(j->scratch.dec);
+    }
     return answer;
 }

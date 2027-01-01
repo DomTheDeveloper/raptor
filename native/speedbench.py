@@ -1,0 +1,135 @@
+"""Compare two native toolchains with their corresponding manual C kernels."""
+from common import P, probe, sp, build_cmd, inputfile, allapps, digest
+import csv, hashlib, json, os, random, sys, zlib
+
+cases = [(a, d) for a in allapps + ['members'] for d in ('base', 'fresh')]
+cases.append(('video', 'long'))
+labels = ('prior', 'prior-c', 'raptor', 'c')
+out = P('work/speed.out')
+
+
+def binary(app, index):
+    return ('reference/' if index < 2 else 'bin/') + app + ('-hand' if index % 2 else '-native')
+
+
+def build():
+    for a in allapps + ['members']:
+        for i, compiler in [(0, 'previous'), (2, 'raptor')]:
+            sp.run([compiler+'/raptorc', 'programs/'+a+'.rap', '--pipeline', binary(a,i)], check=True)
+            if a == 'members':
+                cmd = ['gcc','-O3','-march=native','-fPIC','-fwrapv','-ffunction-sections',
+                       '-fdata-sections','-DPAIR128','-DAPP=4','labs/manual.c',
+                       compiler+'/verified/io/members.o',
+                       '-Wl,--gc-sections,--build-id=none,--rosegment,-z,nosectionheader,-z,pack-relative-relocs',
+                       '-s','-pthread','-lz','-l:libdeflate.so.0','-o',binary(a,i+1)]
+                if not i:
+                    cmd.insert(1, '-DPRIOR_MEMBERS')
+            else:
+                cmd = [s.replace('raptor/verified/', compiler+'/verified/')
+                       for s in build_cmd(a, 'hand', binary(a,i+1))]
+            sp.run(cmd, check=True)
+    sp.run(['ffmpeg','-v','error','-nostdin','-stream_loop','2','-i','work/fresh.mkv',
+            '-map','0:v','-c','copy','-y','work/long.mkv'],check=True)
+
+
+def source(a,d):
+    if d == 'long':
+        return 'work/long.mkv'
+    return inputfile('gzip' if a == 'members' else a, d)
+
+
+def validate(a,d,raw):
+    stem = 'results/' + ('' if d == 'base' else 'fresh-')
+    if a == 'sqlite':
+        assert raw == P(stem+'sql.expect').read_bytes()
+    elif a == 'video':
+        want = json.loads(P(stem+'ffmpeg.expect').read_text()) * (3 if d == 'long' else 1)
+        lines = [l.split(',') for l in raw.decode().splitlines() if not l.startswith('#')]
+        assert [int(l[1]) for l in lines] == list(range(len(want)))
+        assert [l[-1].strip() for l in lines] == want
+    else:
+        result = hashlib.sha256()
+        count = (16 if d == 'base' else 24) if a == 'members' else 1
+        for _ in range(count):
+            dec = zlib.decompressobj(31)
+            payload = dec.decompress(raw) + dec.flush()
+            assert dec.eof and (a != 'members' or len(payload) == 524288)
+            result.update(payload)
+            raw = dec.unused_data
+        assert not raw and result.hexdigest() == P(stem+'gzip.expect').read_text().strip()
+
+
+def check_workers():
+    for a,d in [('members','base'), ('gzip','fresh'), ('video','long')]:
+        src = source(a,d)
+        expect = sp.check_output([binary(a,0),src])
+        validate(a,d,expect)
+        for n in ('1','2','3','4','0','invalid'):
+            env = dict(os.environ, RAPTOR_THREADS=n)
+            assert sp.check_output([binary(a,2),src],env=env,timeout=30) == expect
+        if a == 'members':
+            for flag in ('RAPTOR_SMALL','RAPTOR_STREAM'):
+                assert sp.check_output([binary(a,2),src],env=dict(os.environ,**{flag:'1'})) == expect
+        print('PASS worker settings and exact bytes',a,flush=True)
+    # Five 4K packets leave one unmatched packet after two worker submissions.
+    sp.run(['ffmpeg','-v','error','-nostdin','-i','work/fresh.mkv','-map','0:v','-c','copy',
+            '-frames:v','5','-y','work/odd.mkv'],check=True)
+    p = sp.run([binary('video',2),'work/odd.mkv'],stdout=sp.DEVNULL,stderr=sp.PIPE,timeout=30)
+    assert p.returncode == 3
+    print('PASS unmatched 4K packet',flush=True)
+    src = P('work/input.gz').read_bytes()
+    bad = P('work/corrupt.gz')
+    for a in ('members','gzip','fastgzip'):
+        for data in (src[:-1], src+b'junk', src+src[:-4],src[:-8]+bytes(8)):
+            bad.write_bytes(data)
+            p = sp.run([binary(a,2),bad],stdout=sp.DEVNULL,stderr=sp.PIPE,timeout=30)
+            assert p.returncode == 3
+        with open('/dev/full','wb') as full:
+            p = sp.run([binary(a,2),'work/input.gz'],stdout=full,stderr=sp.PIPE,timeout=30)
+            assert p.returncode == 3
+        print('PASS late input and output failures',a,flush=True)
+
+
+def race():
+    rng = random.Random(501013)
+    expected = {}
+    meta = dict(cpus=sorted(os.sched_getaffinity(0)), inputs={}, programs={}, outputs={})
+    for a,d in cases:
+        src = source(a,d)
+        meta['inputs'][src] = digest(src)
+        for i in range(4):
+            path = binary(a,i)
+            meta['programs'][path] = dict(bytes=P(path).stat().st_size,sha256=digest(path))
+            raw = sp.check_output([path,src])
+            validate(a,d,raw)
+            key = a+'-'+d
+            checksum = hashlib.sha256(raw).hexdigest()
+            assert checksum == expected.setdefault(key,checksum)
+    meta['outputs'] = expected
+    P('speed/machine.json').write_text(json.dumps(meta,indent=2)+'\n')
+    with open('speed/runs.csv','w',newline='') as f:
+        writer = csv.writer(f,lineterminator='\n')
+        writer.writerow(['app','dataset','round','position','variant','wall_ms','cpu_ms','peak_kib','exe_bytes'])
+        for block in range(5):
+            tasks = cases.copy()
+            rng.shuffle(tasks)
+            for a,d in tasks:
+                permutation = list(range(4))
+                rng.shuffle(permutation)
+                for j in range(4):
+                    for pos,k in enumerate([0,1,3,2]):
+                        i = permutation[(j+k)%4]
+                        path = binary(a,i)
+                        with out.open('wb') as dest:
+                            t = probe([path,source(a,d)], 'speed',dest)
+                        assert digest(out) == expected[a+'-'+d],(a,d,i)
+                        writer.writerow([a,d,4*block+j,pos,labels[i],t['wall_ms'],t['cpu_ms'],
+                                         t['kib'],P(path).stat().st_size])
+                f.flush()
+            print('PASS balanced block',block+1,flush=True)
+
+
+if __name__ == '__main__':
+    if not __debug__:
+        sys.exit('Enable Python assertions')
+    {'build':build, 'check':check_workers, 'run':race}[sys.argv[1]]()

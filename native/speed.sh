@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p work results bin reference
+unset RAPTOR_THREADS RAPTOR_SMALL RAPTOR_STREAM RAPTOR_KERNEL_CACHE RAPTOR_AV_LINK RAPTOR_FULL_LINK
+export FIXCPU=$(python3 -c 'import os;print(min(os.sched_getaffinity(0)))')
+python3 baseline.py
+for tree in previous raptor; do
+    make -C "$tree" -j2
+    make -C "$tree/verified" images -j2
+done
+gcc -O2 probe.c -o bin/probe
+python3 fixtures.py
+python3 fresh.py
+python3 speedbench.py build
+python3 speedbench.py check
+python3 membercheck.py
+bash sanity.sh
+python3 speedbench.py run
+python3 speedreport.py

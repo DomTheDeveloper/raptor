@@ -5,7 +5,7 @@ typedef char V __attribute__((vector_size(64)));
 #define MAXB(a,b) __builtin_ia32_pmaxub512_mask(a,b,(V){0},~0ULL)
 static inline void pair(V a,V b,V *l,V *h){
     V middle=AVG(a,b);
-#if defined(APP) && APP==5
+#if defined(APP) && (APP==5 || (APP==4 && !defined(PRIOR_MEMBERS)))
     V *t=l;l=h;h=t;
 #endif
     *l=AVG(MINB(a,b),middle);

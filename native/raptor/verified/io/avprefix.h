@@ -33,5 +33,6 @@ int av_frame_make_writable(Frame*);
 Packet* av_packet_alloc(void);
 int av_packet_make_writable(Packet*);
 void av_packet_free(Packet**);
+void av_packet_move_ref(Packet*,Packet*);
 void av_packet_unref(Packet*);
 #define AV_END (-541478725)

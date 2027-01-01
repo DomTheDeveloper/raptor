@@ -1,0 +1,112 @@
+{
+  "cpus": [
+    1,
+    3,
+    5,
+    7
+  ],
+  "inputs": {
+    "work/tiles.db": "609967edd1813fc2583bfe273dc2844bbd9c8407c1e80703b31860cbce944801",
+    "work/fresh.db": "ae79e72536347184d5ed96eeac973bccd3a3eefa85cab746b50ec9b65642a268",
+    "work/test.mkv": "fca83d01ad8750c37ab643367df698bf80a410d790620e33134670e8f2e0e083",
+    "work/fresh.mkv": "67f2ad781c180117a3be28e78584b897f4450c75779df3064eec38d02f79c29c",
+    "work/input.gz": "bebbfb9feea80690e08820ef2adf6ca77994392bd637c339478cefb491716d2d",
+    "work/fresh.gz": "7fa12ee6224e98cc9460c961f21274c86d43be158061a4fa1d2811f94ddeb989",
+    "work/long.mkv": "0ddc83ab01784b646a7287f960671a3f257cae8276dcdb5049800c4cc7501d54"
+  },
+  "programs": {
+    "reference/sqlite-native": {
+      "bytes": 697336,
+      "sha256": "aa09697e428132fa790c98d7111b5fdfb790fedb54c8198c7e6c16c1024e0356"
+    },
+    "reference/sqlite-hand": {
+      "bytes": 697336,
+      "sha256": "fc1f0440c12af4d99258eccebe5486f83490a693a61dbc461c42698cde34a5ed"
+    },
+    "bin/sqlite-native": {
+      "bytes": 697336,
+      "sha256": "47f893d395e502a1bd5002ec6ae9055cc979f620c3452a4e729341173ebea874"
+    },
+    "bin/sqlite-hand": {
+      "bytes": 697336,
+      "sha256": "193bac56878bdfb9ea0ff9d46f9ae68c245ea90c278c1dac72f2141df8b7943f"
+    },
+    "reference/video-native": {
+      "bytes": 16776,
+      "sha256": "ec36ff26f1459f4787fe74219c9579cff5264f4967683638cf3521883569959b"
+    },
+    "reference/video-hand": {
+      "bytes": 16776,
+      "sha256": "b8e969af43fa5a6525840fec8995e4da8b1e8a5788106f150b1293ce8d8c4fa3"
+    },
+    "bin/video-native": {
+      "bytes": 20968,
+      "sha256": "a518013ebcacc2b1c5e7b3886644341d77262ca70c56c8bcd83744bfd33dfb43"
+    },
+    "bin/video-hand": {
+      "bytes": 20968,
+      "sha256": "98306d6b3f35ad050e2fb788efc56522ae861400fb8299bd48ba7fa612db4ba2"
+    },
+    "reference/gzip-native": {
+      "bytes": 8336,
+      "sha256": "25c42200ab704691346fe07c302f6c05d8dab8615b80eee159d4f8e83c84dbf8"
+    },
+    "reference/gzip-hand": {
+      "bytes": 8336,
+      "sha256": "06c9322086dfd4b44d121ebb1e2a87695b24e4a648fee19844ea10d54816c52b"
+    },
+    "bin/gzip-native": {
+      "bytes": 16616,
+      "sha256": "82530e0f5acfaeb75b88a26d027d8fd62e02838a79a5767b13f624dd613ed797"
+    },
+    "bin/gzip-hand": {
+      "bytes": 16616,
+      "sha256": "baa9fbdb6f4e050041d4c73b03b1330635ef7aedf6be8492cdb7ccb75c025866"
+    },
+    "reference/fastgzip-native": {
+      "bytes": 8424,
+      "sha256": "c4e4c56aa0f64f41240237b565b44f6d562626edf555d717f04c073c23ae6985"
+    },
+    "reference/fastgzip-hand": {
+      "bytes": 12520,
+      "sha256": "e57b6adae2c8c576609a2431b07b6e7c22e36515e6ea875ef6cb6b57d6e91b25"
+    },
+    "bin/fastgzip-native": {
+      "bytes": 16696,
+      "sha256": "35ead5eb9b2ff8e34880e3ae4e3ffe092842477ddf34829e72fb099444ffbac6"
+    },
+    "bin/fastgzip-hand": {
+      "bytes": 16696,
+      "sha256": "a3791af0dd18557c5505b5c0f5a2db589f4dd9c153b2130d7af77e9a62b1bc01"
+    },
+    "reference/members-native": {
+      "bytes": 8336,
+      "sha256": "703faeb702a608c9030e405211b38efecbdab8857ae3a9334fb3bd6e5a569109"
+    },
+    "reference/members-hand": {
+      "bytes": 8336,
+      "sha256": "cf92087ba57eb6d7c4478bb546a2e7f2fe4f0d99b926107a1bdbe07309bd63e4"
+    },
+    "bin/members-native": {
+      "bytes": 16672,
+      "sha256": "0d2f310eaba5cf394ad69230d85a37b4ad0236db3bb102bfef43e3cf4d3f5757"
+    },
+    "bin/members-hand": {
+      "bytes": 16672,
+      "sha256": "d48725667d9e6f8b4f30ee7339d35db9e242c2fc98c256321c04e9d2f158051f"
+    }
+  },
+  "outputs": {
+    "sqlite-base": "0f1cfa2acec33850e7ea5919c81fa6e88ac2f15ec1d7b66555f90ac317d4f129",
+    "sqlite-fresh": "eca4bb00b9dfcece02b1766c7da56c2a6c7a44d8d2fe4ccaca08dd1eed2f7d70",
+    "video-base": "495e7cdbc4bda078c11635e2e1411cc41dca753e9b5fe4764b6ea843226be152",
+    "video-fresh": "19929bdca94165312803b2607d9ceb4f3c16b743adeeb90f2a4b575fb7f71514",
+    "gzip-base": "510e4babe82a4691f8887bf0753d143ed6c3301cb2302c0aa51c101aed5871ca",
+    "gzip-fresh": "8d09368cc3e7a486e8e404f29688c1c05db2a752c02f66cd4635f4da7826203a",
+    "fastgzip-base": "a14bbcacb9a289fe413838c80492100251170a043fa05572d10f330b07746447",
+    "fastgzip-fresh": "94ff863ca33249f047ba867c4d81eb10a2a7b17d1009b22d5b9fe5c4187da7d3",
+    "members-base": "ed037c8eaeeabfc06edece555329f78b73e538ff8f6c3cad87a3c9a9289a4a06",
+    "members-fresh": "eaf00840c5c8ea3869be79f648a52a3972a944940f534e740b188285e9c84b3e",
+    "video-long": "77ba585f345b52f4c18cf32fb101d62c409040f502dcbabb786aeffa0549059b"
+  }
+}

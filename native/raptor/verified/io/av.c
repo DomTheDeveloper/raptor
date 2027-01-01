@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "contract.h"
 #include "avprefix.h"
 #include <stdio.h>

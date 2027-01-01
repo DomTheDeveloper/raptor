@@ -30,9 +30,9 @@ pipelines: kernel io/sql.o io/av.o io/gz.o io/members.o io/fastgz.o io/sqlite3.o
 io/fastgz.o: IO_OPT = -Os
 IO_OPT = -O3
 io/%.o: io/%.c io/contract.h io/avprefix.h
-	$(CC) -std=gnu11 $(IO_OPT) -march=native -fPIC -fwrapv -Wall -Wextra -ffunction-sections -fdata-sections -I../../upstream -c $< -o $@
-io/sqlite3.o: ../../upstream/sqlite3.c
-	$(CC) -Os -ffunction-sections -fdata-sections -march=native -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION -fPIC -c $< -o $@
+	$(CC) -pthread -std=gnu11 $(IO_OPT) -march=native -fPIC -fwrapv -Wall -Wextra -ffunction-sections -fdata-sections -I../../upstream -c $< -o $@
+io/sqlite3.o: ../../upstream/sqlite3.c Makefile
+	$(CC) -Os -ffunction-sections -fdata-sections -march=native -DSQLITE_THREADSAFE=1 -DSQLITE_DIRECT_OVERFLOW_READ=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_OMIT_LOAD_EXTENSION -fPIC -c $< -o $@
 
 io/members.o io/gz.o: io/gzinput.h
 
@@ -40,11 +40,14 @@ io/members.o io/gz.o: io/gzinput.h
 images: pipelines io/sql.rti io/av.rti io/gz.rti io/members.rti io/fastgz.rti
 io/sql.rti: io/sqlite3.o
 io/sql.rti: LIBS = io/sqlite3.o -lm -ldl -pthread
-io/av.rti: LIBS = -l:libavformat.so.61 -l:libavcodec.so.61 -l:libavutil.so.59 -lcrypto -l:libdeflate.so.0
-io/gz.rti: LIBS = -lz
-io/fastgz.rti io/members.rti: LIBS = -lz -l:libdeflate.so.0
+io/av.rti: LIBS = -pthread -l:libavformat.so.61 -l:libavcodec.so.61 -l:libavutil.so.59 -lcrypto -l:libdeflate.so.0
+io/gz.rti: LIBS = -pthread -lz
+io/fastgz.rti io/members.rti: LIBS = -pthread -lz -l:libdeflate.so.0
 io/%.rti: io/%.o io/slots.S io/prepare.py Makefile
 	python3 io/prepare.py $@ $(CC) $(LIBS)
 io/av.o: io/png.h io/inflate.h
 io/fastgz.o: io/inflate.h io/block.h io/gz.c io/gzinput.h
 io/sql.o: io/scan.h
+io/gz.o io/members.o io/av.o io/fastgz.o: io/parallel.h
+io/fastgz.o io/gz.o: io/encode.h
+io/members.o: io/block.h io/inflate.h

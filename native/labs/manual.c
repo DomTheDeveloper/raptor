@@ -10,7 +10,11 @@ const struct Schedule raptor_schedule={262144,1,65536,1,""};
 #elif APP==5
 const struct Schedule raptor_schedule={262144,1,65536,0,""};
 #elif APP==4
+#ifdef PRIOR_MEMBERS
 const struct Schedule raptor_schedule={262144,1,262144,1,""};
+#else
+const struct Schedule raptor_schedule={262144,1,262144,0,""};
+#endif
 #else
 #error unknown app
 #endif

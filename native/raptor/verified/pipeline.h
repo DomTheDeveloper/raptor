@@ -96,7 +96,7 @@ struct Pipeline {
         writeFd(fd,obj);need(lseek(fd,0,SEEK_SET)==0,"seek failed");
         string temp=target+".XXXXXX";
         int out=mkstemp(temp.data());need(out>=0,"cannot create output");close(out);
-        vector<string> args={"gcc","-Wl,--gc-sections",dir+adapter+".o","/proc/self/fd/"+to_string(fd)};
+        vector<string> args={"gcc","-Wl,--gc-sections","-pthread",dir+adapter+".o","/proc/self/fd/"+to_string(fd)};
         if(reduction)args.insert(args.end(),{dir+"sqlite3.o","-lm","-ldl","-pthread"});
         args.insert(args.end(),libs.begin(),libs.end());args.insert(args.end(),{"-o",temp});
         vector<char*> argv;for(auto& a:args)argv.push_back(a.data());argv.push_back(nullptr);

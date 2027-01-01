@@ -180,7 +180,7 @@ int main(int argc,char**argv){
             // A fresh input pair is never observed after the sink. For a
             // rolling gzip consumer put the first output in the short-lived
             // plane. For contiguous compression put it in the first plane.
-            if(flow.adapter=="gz"||flow.adapter=="fastgz"){
+            if(flow.adapter=="gz"||flow.adapter=="fastgz"||flow.adapter=="members"){
                 unsigned desired=flow.adapter=="gz";
                 if(flow.schedule.reverse!=desired){
                     swap(plan.result[0],plan.result[1]);

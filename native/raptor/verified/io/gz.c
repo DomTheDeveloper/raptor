@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "gzinput.h"
 static int push(struct Stream*s,U*p,unsigned n){
     z_stream*z=&s->out;z->next_in=p;z->avail_in=n;
@@ -16,6 +17,8 @@ static int push(struct Stream*s,U*p,unsigned n){
 #ifdef FAST_GZIP
 #include "block.h"
 static int encode(FILE*);
+#else
+#include "encode.h"
 #endif
 int main(int argc,char**argv){
     if(argc!=2)return 2;
@@ -32,8 +35,14 @@ int main(int argc,char**argv){
     if(inflateInit2(&s->in,31)!=Z_OK)goto done;
     if(deflateInit2(&s->out,(int)cfg.second,Z_DEFLATED,31,8,Z_DEFAULT_STRATEGY)!=Z_OK)goto done;
     s->out.next_out=s->dst;s->out.avail_out=CAP;
-    unsigned seen=0;
-    for(;;){
+#ifdef FAST_GZIP
+    int status=0;
+#else
+    int status=overlap_pairs(s);
+#endif
+    if(status<0)goto done;
+    unsigned seen=status>0;
+    if(!status)for(;;){
         int rc=take(s,a,cfg.first);
         if(rc<0)goto done;
         if(!rc)break;
