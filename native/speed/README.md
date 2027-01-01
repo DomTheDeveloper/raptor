@@ -1,4 +1,4 @@
-# Execution speed on a shared host
+# Archived execution comparison at 239289f
 
 [Results and costs](results.md) · [Raw repetitions](runs.csv) · [Input, output and executable hashes](machine.json) · [Full precision](summary.json) · [Test output](checks.txt)
 
@@ -6,7 +6,7 @@ These are RAPTOR pipeline programs using SQLite, FFmpeg, zlib and libdeflate. Ea
 
 ## Reproduce
 
-From native/ in a disposable checkout run `taskset -c 1,3,5,7 bash speed.sh`. See [build requirements](../README.md). Select an available four-CPU set on other hosts. Run `python3 speedreport.py` alone to recompute the tables from runs.csv. Keep Python assertions enabled.
+Use [the archived source](https://github.com/DomTheDeveloper/raptor/tree/239289fc66c2b6b1225c11b8e58704a23dfb34b5/native) for this historical experiment. Current sources compare against that commit and write separate outputs. From native/ in a disposable checkout run `taskset -c 1,3,5,7 bash speed.sh`. See [build requirements](../README.md). Select an available four-CPU set on other hosts. Run `python3 speedreport.py` alone to recompute the tables from runs.csv. Keep Python assertions enabled.
 
 The [parent patch](parent.patch) and [manifest](parent.sha256) restore the experimental compiler from [9dfda8a](https://github.com/DomTheDeveloper/raptor/commit/9dfda8ae4b765861ea11062fc5eedb4fd4155f81). The two historical source trees are independently checked before reuse. Build in a clean checkout to avoid stale object files.
 

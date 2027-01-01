@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #define cfg raptor_schedule
-#define CAP 8192
+#define CAP 65536
 struct Stream {z_stream in,out;FILE*file;U src[CAP],dst[CAP];int end;};
 // Exactly n decompressed bytes, or clean EOF before the start of a record.
 // Refuse raw passthrough, truncated streams, partial records and trailing junk.

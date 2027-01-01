@@ -33,12 +33,24 @@ int main(int argc,char**argv){
     if(rc){if(rc>0)result=0;goto done;}
 #endif
     if(inflateInit2(&s->in,31)!=Z_OK)goto done;
-    if(deflateInit2(&s->out,(int)cfg.second,Z_DEFLATED,31,8,Z_DEFAULT_STRATEGY)!=Z_OK)goto done;
+    int bits=31;
+#ifndef FAST_GZIP
+    if(cfg.first>=65536&&parallelism()>1)bits=-15;
+#endif
+    if(deflateInit2(&s->out,(int)cfg.second,Z_DEFLATED,bits,8,Z_DEFAULT_STRATEGY)!=Z_OK)goto done;
     s->out.next_out=s->dst;s->out.avail_out=CAP;
 #ifdef FAST_GZIP
     int status=0;
 #else
-    int status=overlap_pairs(s);
+    uint32_t footer[2]={0};
+    int status=bits<0?overlap_pairs(s,footer):0;
+    if(!status&&bits<0){
+        // Queue setup failed without consuming input or publishing the header.
+        deflateEnd(&s->out);
+        memset(&s->out,0,sizeof s->out);
+        if(deflateInit2(&s->out,(int)cfg.second,Z_DEFLATED,31,8,Z_DEFAULT_STRATEGY)!=Z_OK)goto done;
+        s->out.next_out=s->dst;s->out.avail_out=CAP;
+    }
 #endif
     if(status<0)goto done;
     unsigned seen=status>0;
@@ -58,7 +70,11 @@ int main(int argc,char**argv){
         if(push(s,a,cfg.first))goto done;
         seen=1;
     }
-    if(seen&&!push(s,NULL,0)&&!fflush(stdout)&&!ferror(stdout))result=0;
+    if(!seen||push(s,NULL,0))goto done;
+#ifndef FAST_GZIP
+    if(status&&fwrite(footer,1,sizeof footer,stdout)!=sizeof footer)goto done;
+#endif
+    if(!fflush(stdout)&&!ferror(stdout))result=0;
 done:
     if(s){
         if(s->out.state)deflateEnd(&s->out);

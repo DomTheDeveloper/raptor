@@ -14,7 +14,7 @@ def binary(app, index):
 
 def build():
     for a in allapps + ['members']:
-        for i, compiler in [(0, 'previous'), (2, 'raptor')]:
+        for i, compiler in [(0, 'checkpoint'), (2, 'raptor')]:
             sp.run([compiler+'/raptorc', 'programs/'+a+'.rap', '--pipeline', binary(a,i)], check=True)
             if a == 'members':
                 cmd = ['gcc','-O3','-march=native','-fPIC','-fwrapv','-ffunction-sections',
@@ -22,8 +22,6 @@ def build():
                        compiler+'/verified/io/members.o',
                        '-Wl,--gc-sections,--build-id=none,--rosegment,-z,nosectionheader,-z,pack-relative-relocs',
                        '-s','-pthread','-lz','-l:libdeflate.so.0','-o',binary(a,i+1)]
-                if not i:
-                    cmd.insert(1, '-DPRIOR_MEMBERS')
             else:
                 cmd = [s.replace('raptor/verified/', compiler+'/verified/')
                        for s in build_cmd(a, 'hand', binary(a,i+1))]
@@ -90,10 +88,16 @@ def check_workers():
         print('PASS late input and output failures',a,flush=True)
 
 
+def output_key(a,d,i):
+    # Compare exact bytes across generations except for the fastgzip contract.
+    # In that mode both encodings are checked against the same payload digest.
+    return a+'-'+d+('-current' if a=='fastgzip' and i>=2 else '')
+
+
 def race():
     rng = random.Random(501013)
     expected = {}
-    meta = dict(cpus=sorted(os.sched_getaffinity(0)), inputs={}, programs={}, outputs={})
+    meta = dict(cpus=sorted(os.sched_getaffinity(0)), inputs={}, programs={}, outputs={}, sizes={})
     for a,d in cases:
         src = source(a,d)
         meta['inputs'][src] = digest(src)
@@ -102,12 +106,13 @@ def race():
             meta['programs'][path] = dict(bytes=P(path).stat().st_size,sha256=digest(path))
             raw = sp.check_output([path,src])
             validate(a,d,raw)
-            key = a+'-'+d
+            key = output_key(a,d,i)
+            meta['sizes'][key] = len(raw)
             checksum = hashlib.sha256(raw).hexdigest()
             assert checksum == expected.setdefault(key,checksum)
     meta['outputs'] = expected
-    P('speed/machine.json').write_text(json.dumps(meta,indent=2)+'\n')
-    with open('speed/runs.csv','w',newline='') as f:
+    P('work/machine.json').write_text(json.dumps(meta,indent=2)+'\n')
+    with open('work/runs.csv','w',newline='') as f:
         writer = csv.writer(f,lineterminator='\n')
         writer.writerow(['app','dataset','round','position','variant','wall_ms','cpu_ms','peak_kib','exe_bytes'])
         for block in range(5):
@@ -122,7 +127,7 @@ def race():
                         path = binary(a,i)
                         with out.open('wb') as dest:
                             t = probe([path,source(a,d)], 'speed',dest)
-                        assert digest(out) == expected[a+'-'+d],(a,d,i)
+                        assert digest(out) == expected[output_key(a,d,i)],(a,d,i)
                         writer.writerow([a,d,4*block+j,pos,labels[i],t['wall_ms'],t['cpu_ms'],
                                          t['kib'],P(path).stat().st_size])
                 f.flush()

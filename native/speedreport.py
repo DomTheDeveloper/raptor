@@ -1,11 +1,11 @@
-"""Recompute elapsed-time comparisons from matched rounds in speed/runs.csv."""
+"""Recompute elapsed-time comparisons from matched rounds in work/runs.csv."""
 from speedbench import labels, cases
 from pathlib import Path
 from statistics import median
 import random, csv, json
 
 rng = random.Random(10081)
-rows = list(csv.DictReader(open('speed/runs.csv')))
+rows = list(csv.DictReader(open('work/runs.csv')))
 assert len(rows) == 4*20*len(cases)
 table = ['# Native pipeline measurements', '',
          'Median elapsed milliseconds from process launch through exit. Positive percentages mean RAPTOR took less time. The comparison with C uses the current manual kernel and the same runtime.', '',
@@ -53,7 +53,7 @@ for a,d in cases:
                                 for v in ('prior','raptor','c')))
     memory.append('| '+key+' | '+' | '.join(costs)+' |')
     summary[key] = result
-Path('speed/summary.json').write_text(json.dumps(summary,indent=2)+'\n')
+Path('work/summary.json').write_text(json.dumps(summary,indent=2)+'\n')
 body = '\n'.join(table+['']+memory)+'\n'
-Path('speed/results.md').write_text(body)
+Path('work/results.md').write_text(body)
 print(body)

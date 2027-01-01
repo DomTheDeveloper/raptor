@@ -36,8 +36,7 @@ static void drain_queue(void *arg){
     }
 }
 // Return 0 only before consuming input, so the serial fallback can run.
-static int overlap_pairs(struct Stream *s){
-    if(cfg.first<65536||parallelism()<2)return 0;
+static int overlap_pairs(struct Stream *s,uint32_t footer[2]){
     struct Worker worker={0};
     struct Encoder e={.stream=s};
     U *slots=malloc(DEPTH*2u*cfg.first);
@@ -47,6 +46,12 @@ static int overlap_pairs(struct Stream *s){
     if(sem_init(&e.space,0,DEPTH))goto destroy_ready;
     launch(&worker);
     if(worker.active){
+        // Keep zlib's Linux gzip envelope. Account for each transformed
+        // plane on the producer so the writer only runs raw deflate.
+        U header[]={31,139,8,0,0,0,0,0,cfg.second==1?4:cfg.second==9?2:0,3};
+        if(fwrite(header,1,sizeof header,stdout)!=sizeof header){
+            result=-1;shutdown_worker(&worker);goto destroy_space;
+        }
         submit(&worker,drain_queue,&e);
         result=-1;
         for(unsigned i=0;;i=(i+1)%DEPTH){
@@ -60,6 +65,9 @@ static int overlap_pairs(struct Stream *s){
                 release_slot(&e.ready);
                 break;
             }
+            footer[0]=crc32(footer[0],cfg.reverse?y:x,cfg.first);
+            footer[0]=crc32(footer[0],cfg.reverse?x:y,cfg.first);
+            footer[1]+=cfg.first*2u;
             e.planes[i]=x;
             release_slot(&e.ready);
             seen=1;
@@ -67,6 +75,7 @@ static int overlap_pairs(struct Stream *s){
         shutdown_worker(&worker);
         if(atomic_load(&e.failed))result=-1;
     }
+destroy_space:
     sem_destroy(&e.space);
 destroy_ready:
     sem_destroy(&e.ready);

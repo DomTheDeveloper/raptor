@@ -1,5 +1,5 @@
-"""Reconstruct both earlier native compilers without fetching a git history."""
-from hashlib import sha256
+"""Reconstruct earlier native compilers without fetching a git history."""
+from hashlib import sha256, sha1
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import shutil
@@ -17,7 +17,12 @@ def restore(source, destination, checksums, patch):
     def verify(tree):
         for name, expected in manifest.items():
             p = tree / name
-            if not p.is_file() or sha256(p.read_bytes()).hexdigest() != expected:
+            data = p.read_bytes()
+            if checksums.endswith('.blobs'):
+                actual = sha1(f'blob {len(data)}\0'.encode() + data).hexdigest()
+            else:
+                actual = sha256(data).hexdigest()
+            if actual != expected:
                 raise SystemExit(f"Baseline mismatch in {p}. Use a fresh checkout.")
 
     target = root / destination
@@ -43,5 +48,6 @@ def restore(source, destination, checksums, patch):
     print(f"Verified {len(manifest)} source files in {destination}")
 
 
-restore("raptor", "previous", "speed/parent.sha256", "speed/parent.patch")
+restore("raptor", "checkpoint", "speed/checkpoint.blobs", "speed/checkpoint.patch")
+restore("checkpoint", "previous", "speed/parent.sha256", "speed/parent.patch")
 restore("previous", "before", "baseline.sha256", "Raptor_Runtime.patch")

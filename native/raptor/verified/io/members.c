@@ -7,12 +7,23 @@ extern size_t libdeflate_gzip_compress_bound(struct libdeflate_compressor *, siz
 extern size_t libdeflate_gzip_compress(struct libdeflate_compressor *,const void*,size_t,void*,size_t);
 #include "block.h"
 #include "parallel.h"
+#include <stdatomic.h>
+
+// Independent jobs claim a pair once. Each writes to a distinct output
+// slot, so a slow pair never delays dispatch to an idle compressor.
+struct Batch {
+    atomic_uint next;
+    unsigned count;
+    U *data,*out;
+    size_t cap,lengths[256];
+};
 
 struct Member {
     struct Worker worker;
     struct libdeflate_compressor *compressor;
     U *input,*output;
     size_t cap,len;
+    struct Batch *batch;
 };
 static void compress_pair(void *arg){
     struct Member *m=arg;
@@ -20,6 +31,19 @@ static void compress_pair(void *arg){
     m->len=0;
     if(raptor_inplace(m->input+cfg.reverse*n,m->input+(1-cfg.reverse)*n,n))return;
     m->len=libdeflate_gzip_compress(m->compressor,m->input,2*n,m->output,m->cap);
+}
+static void compress_batch(void *arg){
+    struct Member *m=arg;
+    struct Batch *b=m->batch;
+    for(;;){
+        unsigned id=atomic_fetch_add_explicit(&b->next,1,memory_order_relaxed);
+        if(id>=b->count)return;
+        m->input=b->data+id*2*cfg.first;
+        m->output=b->out+id*b->cap;
+        compress_pair(m);
+        b->lengths[id]=m->len;
+        m->output=NULL;
+    }
 }
 static int publish_member(struct Member *m){
     finish(&m->worker);
@@ -30,6 +54,7 @@ int main(int argc,char**argv){
     int result=3;
     struct Stream *s=calloc(1,sizeof *s);
     struct Member jobs[MAX_JOBS]={0};
+    struct Batch batch={0};
     unsigned n=cfg.first,size=0,offset=0;
     U *blockdata=NULL,*buffers=NULL;
     unsigned lanes=n>=32768?parallelism():1;
@@ -43,13 +68,33 @@ int main(int argc,char**argv){
         buffers=malloc(2*n*lanes);
         if(!buffers||inflateInit2(&s->in,31)!=Z_OK)goto done;
     }
+    batch.count=size/(2*n);batch.data=blockdata;
     for(unsigned i=0;i<lanes;i++){
         struct Member *m=&jobs[i];
         m->compressor=libdeflate_alloc_compressor(cfg.second);
         if(!m->compressor)goto done;
         m->cap=libdeflate_gzip_compress_bound(m->compressor,2*n);
-        if(!m->cap||!(m->output=malloc(m->cap)))goto done;
+        if(!m->cap)goto done;
+        if(!i&&lanes>1&&batch.count>=lanes&&batch.count<=256&&
+           m->cap<=(20u<<20)/batch.count){
+            batch.cap=m->cap;
+            batch.out=malloc(batch.cap*batch.count);
+        }
+        if(batch.out){
+            if(m->cap!=batch.cap)goto done;
+            m->batch=&batch;
+        }else if(!(m->output=malloc(m->cap)))goto done;
         if(i+1<lanes)launch(&m->worker);
+    }
+    if(batch.out){
+        for(unsigned i=0;i<lanes;i++)submit(&jobs[i].worker,compress_batch,&jobs[i]);
+        for(unsigned i=0;i<lanes;i++)finish(&jobs[i].worker);
+        for(unsigned i=0;i<batch.count;i++){
+            size_t len=batch.lengths[i];
+            if(!len||fwrite(batch.out+i*batch.cap,1,len,stdout)!=len)goto done;
+        }
+        if(!fflush(stdout)&&!ferror(stdout))result=0;
+        goto done;
     }
     unsigned head=0,pending=0;
     int seen=0;
@@ -88,7 +133,7 @@ done:
         if(s->in.state)inflateEnd(&s->in);
         if(s->file)fclose(s->file);
     }
-    free(s);free(buffers);free(blockdata);
+    free(s);free(buffers);free(blockdata);free(batch.out);
     if(result)fprintf(stderr,"invalid gzip stream, plane or output\n");
     return result;
 }
